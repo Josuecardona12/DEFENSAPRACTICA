@@ -3,44 +3,13 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  
-  define: {
-    'process.env': {},
-    global: 'globalThis',
-  },
-  
   server: {
-    port: 5173,
-    open: true,
-    host: true,
-  },
-  
-  build: {
-    outDir: 'dist',
-    sourcemap: false,
-    minify: 'esbuild',
-    target: 'es2015',
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
-          export: ['xlsx', 'file-saver'],
-        },
-      },
-    },
-  },
-  
-  optimizeDeps: {
-    include: ['react', 'react-dom', 'xlsx', 'file-saver'],
-    esbuildOptions: {
-      define: { global: 'globalThis' },
-    },
-  },
-  
-  resolve: {
-    alias: {
-      '@': '/src',
-      '@context': '/src/context',
-    },
-  },
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5001', // El puerto de tu server.js
+        changeOrigin: true,
+        secure: false,
+      }
+    }
+  }
 })

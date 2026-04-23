@@ -6,7 +6,7 @@ const API_URL = 'http://localhost:5001/api';
 const AREAS = [
   { id: 'sublimado', nombre: 'Sublimado', icono: '🖨️', color: '#3b82f6' },
   { id: 'plotter', nombre: 'Plotter', icono: '🖨️', color: '#10b981' },
-  { id: 'rh', nombre: 'RH', icono: '👥', color: '#3b82f6' },
+  { id: 'rh', nombre: 'RH', icono: '👥', color: '#ef4444' },
   { id: 'diseno', nombre: 'Diseño', icono: '🎨', color: '#8b5cf6' },
   { id: 'calidad', nombre: 'Calidad', icono: '✅', color: '#22c55e' }
 ];
@@ -24,12 +24,10 @@ const AdminPanel = () => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  
   const [areaSeleccionada, setAreaSeleccionada] = useState('sublimado');
   const [tipoSeleccionado, setTipoSeleccionado] = useState('operadores');
   const [personal, setPersonal] = useState([]);
   const [resumen, setResumen] = useState(null);
-  
   const [modalAgregar, setModalAgregar] = useState(false);
   const [nuevoPersonal, setNuevoPersonal] = useState({
     codigo: '',
@@ -37,9 +35,9 @@ const AdminPanel = () => {
     email: '',
     turno: 'Matutino',
     especialidad: '',
-    experiencia: 0
+    experiencia: 0,
+    password: ''
   });
-  
   const [mostrarResumen, setMostrarResumen] = useState(false);
 
   const fetchAPI = useCallback(async (url, options = {}) => {
@@ -87,14 +85,11 @@ const AdminPanel = () => {
 
   const cargarResumen = useCallback(async () => {
     if (!auth.token) return;
-    setLoading(true);
     try {
       const data = await fetchAPI(`${API_URL}/admin/personal/resumen`);
       if (data.success) setResumen(data.resumen);
     } catch (error) {
       console.error('Error cargando resumen:', error);
-    } finally {
-      setLoading(false);
     }
   }, [auth.token, fetchAPI]);
 
@@ -157,7 +152,8 @@ const AdminPanel = () => {
         email: '',
         turno: 'Matutino',
         especialidad: '',
-        experiencia: 0
+        experiencia: 0,
+        password: ''
       });
       await cargarResumen();
       
@@ -191,7 +187,6 @@ const AdminPanel = () => {
     }
   }, [auth.autenticado, areaSeleccionada, tipoSeleccionado, cargarPersonal]);
 
-  // Pantalla de Login
   if (!auth.autenticado) {
     return (
       <div className="admin-login">
@@ -217,7 +212,6 @@ const AdminPanel = () => {
     );
   }
 
-  // Panel Principal
   return (
     <div className="admin-panel">
       <header className="admin-header">
@@ -319,7 +313,7 @@ const AdminPanel = () => {
               <th>Nombre</th>
               <th>Email</th>
               <th>Turno</th>
-              {(tipoSeleccionado === 'operadores' || areaSeleccionada === 'diseno' || areaSeleccionada === 'calidad') && <th>Especialidad</th>}
+              <th>Especialidad</th>
               {tipoSeleccionado === 'operadores' && <th>Experiencia</th>}
               <th>Fecha Registro</th>
               <th>Acciones</th>
@@ -327,9 +321,9 @@ const AdminPanel = () => {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan="8" className="admin-loading">⏳ Cargando personal...</td></tr>
+              <tr><td colSpan="9" className="admin-loading">⏳ Cargando personal...</td></tr>
             ) : personal.length === 0 ? (
-              <tr><td colSpan="8" className="admin-empty">📭 No hay registros en esta categoría</td></tr>
+              <tr><td colSpan="9" className="admin-empty">📭 No hay registros en esta categoría</td></tr>
             ) : (
               personal.map(item => (
                 <tr key={item.id}>
@@ -345,9 +339,7 @@ const AdminPanel = () => {
                   </td>
                   <td>{item.email || '-'}</td>
                   <td><span className="admin-turno">{item.turno || 'Matutino'}</span></td>
-                  {(tipoSeleccionado === 'operadores' || areaSeleccionada === 'diseno' || areaSeleccionada === 'calidad') && (
-                    <td>{item.especialidad || '-'}</td>
-                  )}
+                  <td>{item.especialidad || '-'}</td>
                   {tipoSeleccionado === 'operadores' && (
                     <td>{item.experiencia || 0} años</td>
                   )}
@@ -379,6 +371,7 @@ const AdminPanel = () => {
                   value={nuevoPersonal.codigo} 
                   onChange={e => setNuevoPersonal({...nuevoPersonal, codigo: e.target.value.toUpperCase()})} 
                 />
+                <small>Este código será usado para el login por carnet</small>
               </div>
               
               <div className="form-group">
@@ -402,6 +395,17 @@ const AdminPanel = () => {
               </div>
               
               <div className="form-group">
+                <label>Contraseña</label>
+                <input 
+                  type="password" 
+                  placeholder="Contraseña para login" 
+                  value={nuevoPersonal.password} 
+                  onChange={e => setNuevoPersonal({...nuevoPersonal, password: e.target.value})} 
+                />
+                <small>Si se deja vacío, se usará el código como contraseña</small>
+              </div>
+              
+              <div className="form-group">
                 <label>Turno</label>
                 <select 
                   value={nuevoPersonal.turno} 
@@ -413,17 +417,15 @@ const AdminPanel = () => {
                 </select>
               </div>
               
-              {(tipoSeleccionado === 'operadores' || areaSeleccionada === 'diseno' || areaSeleccionada === 'calidad') && (
-                <div className="form-group">
-                  <label>Especialidad</label>
-                  <input 
-                    type="text" 
-                    placeholder="Ej: Sublimado, Plotter, Diseño Gráfico" 
-                    value={nuevoPersonal.especialidad} 
-                    onChange={e => setNuevoPersonal({...nuevoPersonal, especialidad: e.target.value})} 
-                  />
-                </div>
-              )}
+              <div className="form-group">
+                <label>Especialidad</label>
+                <input 
+                  type="text" 
+                  placeholder="Ej: Sublimado, Plotter, Diseño Gráfico" 
+                  value={nuevoPersonal.especialidad} 
+                  onChange={e => setNuevoPersonal({...nuevoPersonal, especialidad: e.target.value})} 
+                />
+              </div>
               
               {tipoSeleccionado === 'operadores' && (
                 <div className="form-group">

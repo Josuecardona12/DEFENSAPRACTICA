@@ -28,7 +28,12 @@ export const EventProvider = ({ children }) => {
     lotesCalidad: 0,
     lotesProduccion: 0
   });
+  
+  // NOTIFICACIONES (con soporte para leídas/no leídas)
   const [notificaciones, setNotificaciones] = useState([]);
+  
+  // TOASTS (notificaciones flotantes)
+  const [toasts, setToasts] = useState([]);
   
   // Ref para evitar múltiples actualizaciones
   const isUpdatingRef = useRef(false);
@@ -96,6 +101,74 @@ export const EventProvider = ({ children }) => {
   }, []);
 
   // ============================================
+  // FUNCIONES PARA NOTIFICACIONES Y TOASTS
+  // ============================================
+  
+  // Agregar una notificación (para el panel)
+  const agregarNotificacion = useCallback((mensaje, tipo = 'info') => {
+    const id = Date.now();
+    setNotificaciones(prev => [{
+      id,
+      mensaje,
+      tipo,
+      leida: false,
+      timestamp: new Date().toISOString()
+    }, ...prev].slice(0, 50));
+    
+    return id;
+  }, []);
+  
+  // Marcar una notificación como leída
+  const marcarNotificacionComoLeida = useCallback((id) => {
+    setNotificaciones(prev => prev.map(notif => 
+      notif.id === id ? { ...notif, leida: true } : notif
+    ));
+  }, []);
+  
+  // Marcar todas como leídas
+  const marcarTodasComoLeidas = useCallback(() => {
+    setNotificaciones(prev => prev.map(notif => ({ ...notif, leida: true })));
+  }, []);
+  
+  // Limpiar todas las notificaciones
+  const limpiarNotificaciones = useCallback(() => {
+    setNotificaciones([]);
+  }, []);
+  
+  // Obtener notificaciones no leídas
+  const notificacionesNoLeidas = useCallback(() => {
+    return notificaciones.filter(n => !n.leida);
+  }, [notificaciones]);
+  
+  // Agregar un toast (notificación flotante)
+  const agregarToast = useCallback((mensaje, tipo = 'info', duracion = 5000) => {
+    const id = Date.now();
+    setToasts(prev => [{
+      id,
+      mensaje,
+      tipo,
+      timestamp: new Date().toISOString()
+    }, ...prev].slice(0, 5));
+    
+    // Auto-remover después de la duración
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, duracion);
+    
+    return id;
+  }, []);
+  
+  // Remover un toast manualmente
+  const removeToast = useCallback((id) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+  
+  // Agregar alerta (historial)
+  const agregarAlerta = useCallback((alerta) => {
+    setAlertas(prev => [alerta, ...prev].slice(0, 100));
+  }, []);
+
+  // ============================================
   // ESCUCHAR EVENTOS DE WEBSOCKET
   // ============================================
   useEffect(() => {
@@ -120,9 +193,15 @@ export const EventProvider = ({ children }) => {
           agregarAlerta({
             id: Date.now(),
             mensaje: `📦 Lote ${lastMessage.data.lote} movido de ${lastMessage.data.desde} a ${lastMessage.data.hacia}`,
-            tipo: 'info',
+            tipo: 'movimiento',
             timestamp: ahora
           });
+          
+          // Agregar notificación
+          agregarNotificacion(`📦 Lote ${lastMessage.data.lote} movido de ${lastMessage.data.desde} a ${lastMessage.data.hacia}`, 'movimiento');
+          
+          // Agregar toast flotante
+          agregarToast(`Lote ${lastMessage.data.lote} movido a ${lastMessage.data.hacia}`, 'movimiento', 4000);
           
           // Recargar estadísticas
           cargarEstadisticas();
@@ -130,19 +209,16 @@ export const EventProvider = ({ children }) => {
           // Si llegó a Diseño, recargar lotes de diseño
           if (lastMessage.data.hacia === 'Diseño') {
             cargarLotesPendientesDiseno();
-            agregarNotificacion(`🎨 Nuevo lote ${lastMessage.data.lote} disponible en Diseño`, 'success');
           }
           
           // Si llegó a Calidad, recargar lotes de calidad
           if (lastMessage.data.hacia === 'Calidad') {
             cargarLotesPendientesCalidad();
-            agregarNotificacion(`✅ Lote ${lastMessage.data.lote} listo para inspección en Calidad`, 'success');
           }
           
           // Si llegó a máquinas, recargar lotes de producción
           if (lastMessage.data.hacia === 'Sublimado' || lastMessage.data.hacia === 'Plotter') {
             cargarLotesPendientesMaquinas();
-            agregarNotificacion(`🖨️ Lote ${lastMessage.data.lote} listo para producción en ${lastMessage.data.hacia}`, 'success');
           }
           break;
           
@@ -154,14 +230,19 @@ export const EventProvider = ({ children }) => {
           agregarAlerta({
             id: Date.now(),
             mensaje: `🆕 Nuevo lote: ${lastMessage.data.lote.codigo} creado en ${lastMessage.data.lote.areaActual}`,
-            tipo: 'success',
+            tipo: 'nuevo_lote',
             timestamp: ahora
           });
+          
+          // Agregar notificación
+          agregarNotificacion(`🆕 Nuevo lote ${lastMessage.data.lote.codigo} creado`, 'nuevo_lote');
+          
+          // Agregar toast
+          agregarToast(`Nuevo lote ${lastMessage.data.lote.codigo} disponible`, 'nuevo_lote', 5000);
           
           // Si el lote se creó en Diseño, agregar a pendientes
           if (lastMessage.data.lote.areaActual === 'Diseño') {
             setLotesPendientesDiseno(prev => [lastMessage.data.lote, ...prev]);
-            agregarNotificacion(`🎨 Nuevo lote ${lastMessage.data.lote.codigo} disponible en Diseño`, 'success');
           }
           break;
           
@@ -172,25 +253,30 @@ export const EventProvider = ({ children }) => {
             fechaInicio: new Date().toISOString()
           }, ...prev]);
           
-          agregarNotificacion(`🎨 Lote ${lastMessage.data.lote} llegó a Diseño - Listo para tomar`, 'success');
+          agregarNotificacion(`🎨 Lote ${lastMessage.data.lote} llegó a Diseño`, 'success');
+          agregarToast(`Lote ${lastMessage.data.lote} listo en Diseño`, 'success', 4000);
           break;
           
         case 'LOTE_EN_CALIDAD':
           cargarLotesPendientesCalidad();
-          agregarNotificacion(`✅ Lote ${lastMessage.data.lote} en espera de inspección de calidad`, 'info');
+          agregarNotificacion(`✅ Lote ${lastMessage.data.lote} en espera de inspección`, 'info');
+          agregarToast(`Lote ${lastMessage.data.lote} requiere inspección`, 'warning', 5000);
           break;
           
         case 'LOTE_EN_PRODUCCION':
           cargarLotesPendientesMaquinas();
           agregarNotificacion(`⚙️ Lote ${lastMessage.data.lote} listo para producción en ${lastMessage.data.maquina}`, 'info');
+          agregarToast(`Lote ${lastMessage.data.lote} en producción`, 'info', 4000);
           break;
           
         case 'LOTE_FINALIZADO':
           // Eliminar de pendientes cuando se finaliza
           setLotesPendientesDiseno(prev => prev.filter(l => l.codigo !== lastMessage.data.lote));
-          setLotesPendientesCalidad(prev => [...prev, lastMessage.data]);
+          setLotesPendientesCalidad(prev => prev.filter(l => l.codigo !== lastMessage.data.lote));
+          setLotesPendientesMaquinas(prev => prev.filter(l => l.codigo !== lastMessage.data.lote));
           
-          agregarNotificacion(`🏆 Lote ${lastMessage.data.lote} finalizado con éxito`, 'success');
+          agregarNotificacion(`🏆 Lote ${lastMessage.data.lote} finalizado con éxito`, 'completado');
+          agregarToast(`Lote ${lastMessage.data.lote} completado`, 'completado', 5000);
           cargarEstadisticas();
           break;
           
@@ -201,6 +287,7 @@ export const EventProvider = ({ children }) => {
           setLotesPendientesMaquinas(prev => prev.filter(l => l.codigo !== lastMessage.data.lote));
           
           agregarNotificacion(`🗑️ Lote ${lastMessage.data.lote} eliminado`, 'warning');
+          agregarToast(`Lote ${lastMessage.data.lote} eliminado`, 'warning', 4000);
           cargarEstadisticas();
           break;
           
@@ -208,7 +295,7 @@ export const EventProvider = ({ children }) => {
           break;
       }
     }
-  }, [lastMessage, cargarEstadisticas, cargarLotesPendientesDiseno, cargarLotesPendientesCalidad, cargarLotesPendientesMaquinas]);
+  }, [lastMessage, cargarEstadisticas, cargarLotesPendientesDiseno, cargarLotesPendientesCalidad, cargarLotesPendientesMaquinas, agregarNotificacion, agregarToast, agregarAlerta]);
 
   // ============================================
   // CARGA INICIAL
@@ -224,28 +311,9 @@ export const EventProvider = ({ children }) => {
   }, [cargarEstadisticas, cargarLotesPendientesDiseno, cargarLotesPendientesCalidad, cargarLotesPendientesMaquinas]);
 
   // ============================================
-  // FUNCIONES DE UTILIDAD
+  // FUNCIONES PARA EMITIR EVENTOS
   // ============================================
   
-  const agregarAlerta = useCallback((alerta) => {
-    setAlertas(prev => [alerta, ...prev].slice(0, 50));
-  }, []);
-
-  const agregarNotificacion = useCallback((mensaje, tipo = 'info') => {
-    const id = Date.now();
-    setNotificaciones(prev => [{
-      id,
-      mensaje,
-      tipo,
-      timestamp: new Date()
-    }, ...prev].slice(0, 20));
-    
-    setTimeout(() => {
-      setNotificaciones(prev => prev.filter(n => n.id !== id));
-    }, 5000);
-  }, []);
-
-  // Función para emitir eventos
   const emitirEvento = useCallback((tipo, data) => {
     if (sendMessage) {
       sendMessage({ type: tipo, data, timestamp: new Date() });
@@ -270,19 +338,15 @@ export const EventProvider = ({ children }) => {
     setAlertas([]);
   }, []);
 
-  const limpiarNotificaciones = useCallback(() => {
-    setNotificaciones([]);
-  }, []);
-
   // Actualizar manualmente las estadísticas
   const actualizarEstadisticas = useCallback(() => {
     cargarEstadisticas();
   }, [cargarEstadisticas]);
 
-  // Obtener notificaciones no leídas
-  const notificacionesNoLeidas = useCallback(() => {
-    return notificaciones.filter(n => !n.leida);
-  }, [notificaciones]);
+  // Recargar lotes manualmente
+  const recargarLotesDiseno = useCallback(() => cargarLotesPendientesDiseno(), [cargarLotesPendientesDiseno]);
+  const recargarLotesCalidad = useCallback(() => cargarLotesPendientesCalidad(), [cargarLotesPendientesCalidad]);
+  const recargarLotesMaquinas = useCallback(() => cargarLotesPendientesMaquinas(), [cargarLotesPendientesMaquinas]);
 
   return (
     <EventContext.Provider value={{
@@ -301,25 +365,34 @@ export const EventProvider = ({ children }) => {
       // Alertas y notificaciones
       alertas,
       notificaciones,
+      toasts,
       
       // Estadísticas
       estadisticas,
       
-      // Acciones
+      // Funciones de notificaciones
+      agregarNotificacion,
+      marcarNotificacionComoLeida,
+      marcarTodasComoLeidas,
+      limpiarNotificaciones,
+      notificacionesNoLeidas,
+      
+      // Funciones de toasts
+      agregarToast,
+      removeToast,
+      
+      // Acciones generales
       emitirEvento,
       marcarLoteProcesadoDiseno,
       marcarLoteProcesadoCalidad,
       marcarLoteProcesadoMaquinas,
-      agregarNotificacion,
       limpiarAlertas,
-      limpiarNotificaciones,
       actualizarEstadisticas,
-      notificacionesNoLeidas,
       
-      // Funciones de carga (por si se necesitan manualmente)
-      recargarLotesDiseno: cargarLotesPendientesDiseno,
-      recargarLotesCalidad: cargarLotesPendientesCalidad,
-      recargarLotesMaquinas: cargarLotesPendientesMaquinas,
+      // Funciones de carga manual
+      recargarLotesDiseno,
+      recargarLotesCalidad,
+      recargarLotesMaquinas,
       recargarEstadisticas: cargarEstadisticas
     }}>
       {children}

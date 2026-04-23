@@ -2,6 +2,7 @@
  * ============================================
  * SERVIDOR PRINCIPAL - TEGRA PRODUCTION SYSTEM
  * ============================================
+ * ADMIN PASSWORD: TEGRA2026
  * Versión: 4.0.0
  * Descripción: API REST + WebSocket para gestión de producción
  * Módulos: Diseño, RH, Sublimado, Plotter, Calidad
@@ -862,7 +863,7 @@ app.put('/api/diseno/finalizar-lote/:id', async (req, res) => {
                 WHERE id = @id;
                 
                 SELECT id, codigo, producto, cliente, cantidad, prioridad, estado,
-                       area_actual as areaActual, tiempo_real as tiempoReal,
+                       area_actual as areaActual, tiempo_real as tempoReal,
                        disenador_nombre as disenadorNombre, fecha_asignacion as fechaAsignacion,
                        notas
                 FROM lotes WHERE id = @id
@@ -875,7 +876,7 @@ app.put('/api/diseno/finalizar-lote/:id', async (req, res) => {
         broadcast('LOTE_FINALIZADO', {
             lote: loteFinalizado,
             disenador: lote.disenador_nombre,
-            tiempoReal,
+            tempoReal,
             destino: 'Calidad'
         });
         
@@ -1554,6 +1555,13 @@ app.post('/api/lotes', async (req, res) => {
             });
         }
         
+        // Determinar rh_status basado en areaActual
+        const rhStatusValue = (areaActual === 'RH' || areaActual === 'Recepción') ? 'en_espera' : 'no_ingresado';
+        const fechaIngresoRHValue = (areaActual === 'RH' || areaActual === 'Recepción') ? (fechaIngresoRH ? new Date(fechaIngresoRH) : new Date()) : null;
+        const motivoIngresoValue = (areaActual === 'RH' || areaActual === 'Recepción') ? (motivoIngreso || 'Ingreso a RH') : null;
+        const observacionesIngresoValue = (areaActual === 'RH' || areaActual === 'Recepción') ? (observacionesIngreso || '') : '';
+        const operadorIngresoValue = (areaActual === 'RH' || areaActual === 'Recepción') ? (operadorNombre || 'Sistema') : null;
+        
         const result = await pool.request()
             .input('codigo', sql.VarChar, codigo)
             .input('producto', sql.VarChar, producto || 'Pendiente')
@@ -1565,11 +1573,11 @@ app.post('/api/lotes', async (req, res) => {
             .input('fechaEntrega', sql.Date, fechaEntrega || null)
             .input('estado', sql.VarChar, 'pendiente')
             .input('responsable', sql.VarChar, 'Sistema')
-            .input('rh_status', sql.VarChar, 'en_espera')
-            .input('fechaIngresoRH', sql.DateTime, fechaIngresoRH ? new Date(fechaIngresoRH) : new Date())
-            .input('motivoIngreso', sql.VarChar, motivoIngreso || 'Ingreso a RH')
-            .input('observacionesIngreso', sql.Text, observacionesIngreso || '')
-            .input('operadorIngreso', sql.VarChar, operadorNombre || 'Sistema')
+            .input('rh_status', sql.VarChar, rhStatusValue)
+            .input('fechaIngresoRH', sql.DateTime, fechaIngresoRHValue)
+            .input('motivoIngreso', sql.VarChar, motivoIngresoValue)
+            .input('observacionesIngreso', sql.Text, observacionesIngresoValue)
+            .input('operadorIngreso', sql.VarChar, operadorIngresoValue)
             .query(`
                 INSERT INTO lotes (codigo, producto, cliente, cantidad, prioridad, area_actual, turno, fecha_entrega, estado, responsable, fecha_inicio,
                                    rh_status, fecha_ingreso_rh, motivo_ingreso, observaciones_ingreso, operador_ingreso)
@@ -1602,7 +1610,7 @@ app.post('/api/lotes', async (req, res) => {
 });
 
 // ============================================
-// ===== ENDPOINT PARA MOVER LOTES (CORREGIDO CON SUBLIMADO) =====
+// ===== ENDPOINT PARA MOVER LOTES (CORREGIDO CON SUBLIMADO Y RH) =====
 // ============================================
 
 app.put('/api/lotes/:id/mover', async (req, res) => {
@@ -1636,7 +1644,7 @@ app.put('/api/lotes/:id/mover', async (req, res) => {
         
         const loteAntes = await pool.request()
             .input('id', sql.Int, id)
-            .query('SELECT codigo, area_actual, estado, progreso, fecha_ingreso_rh FROM lotes WHERE id = @id');
+            .query('SELECT codigo, area_actual, estado, progreso, fecha_ingreso_rh, rh_status FROM lotes WHERE id = @id');
         
         if (loteAntes.recordset.length === 0) {
             return res.status(404).json({ error: 'Lote no encontrado' });
@@ -1646,7 +1654,7 @@ app.put('/api/lotes/:id/mover', async (req, res) => {
         const loteCodigo = loteAntes.recordset[0]?.codigo;
         const progresoActual = loteAntes.recordset[0]?.progreso || 0;
         
-        // 🔥 DETERMINAR NUEVO ESTADO - IMPORTANTE: SUBLIMADO FUERZA 'pendiente'
+        // 🔥 DETERMINAR NUEVO ESTADO
         let nuevoEstado = 'en_proceso';
         let nuevoProgreso = progresoActual;
         
@@ -1659,10 +1667,8 @@ app.put('/api/lotes/:id/mover', async (req, res) => {
         } else if (destinoNombre === 'Incompleto') {
             nuevoEstado = 'rechazado';
         } else if (destinoNombre === 'Sublimado') {
-            // 🔥🔥🔥 FORZAR estado 'pendiente' cuando llega a Sublimado
             nuevoEstado = 'pendiente';
             nuevoProgreso = progresoActual;
-            console.log(`🎯 LOTE ENVIADO A SUBLIMADO - Estado forzado a 'pendiente'`);
         } else {
             nuevoEstado = 'en_proceso';
             nuevoProgreso = Math.min(100, progresoActual + 10);
@@ -1676,17 +1682,23 @@ app.put('/api/lotes/:id/mover', async (req, res) => {
             updated_at = GETDATE()
         `;
         
-        if (destinoNombre === 'RH') {
-            updateFields += `, rh_status = 'en_espera', fecha_ingreso_rh = GETDATE()`;
+        // 🔥 CORRECCIÓN: Cuando el destino es RH, actualizar rh_status correctamente
+        if (destinoNombre === 'RH' || destinoNombre === 'Recepción') {
+            updateFields += `, rh_status = 'en_espera', fecha_ingreso_rh = GETDATE(), motivo_ingreso = @motivo, operador_ingreso = @operador`;
+        } else if (destinoNombre === 'Almacén' || destinoNombre === 'Calidad' || destinoNombre === 'Sublimado' || destinoNombre === 'Plotter') {
+            // Si sale de RH hacia otra área, marcar como completado en RH
+            if (areaAnterior === 'RH') {
+                updateFields += `, rh_status = 'completado', fecha_salida_rh = GETDATE(), destino_salida = @destino, operador_salida = @operador, motivo_salida = @motivo`;
+            } else {
+                updateFields += `, rh_status = 'no_ingresado'`;
+            }
         }
         
-        let tiempoEnRH = 0;
-        if (areaAnterior === 'RH' || desde === 'RH') {
-            const fechaIngreso = loteAntes.recordset[0]?.fecha_ingreso_rh;
-            if (fechaIngreso) {
-                tiempoEnRH = Math.floor((new Date() - new Date(fechaIngreso)) / (1000 * 60));
-            }
-            updateFields += `, rh_status = 'completado', fecha_salida_rh = GETDATE(), tiempo_en_rh = ${tiempoEnRH}, destino_salida = '${destinoNombre}', operador_salida = @operador, motivo_salida = @motivo`;
+        // Calcular tiempo en RH si viene de RH
+        if (areaAnterior === 'RH' && loteAntes.recordset[0]?.fecha_ingreso_rh) {
+            const fechaIngreso = loteAntes.recordset[0].fecha_ingreso_rh;
+            const tiempoEnRH = Math.floor((new Date() - new Date(fechaIngreso)) / (1000 * 60));
+            updateFields += `, tiempo_en_rh = ${tiempoEnRH}`;
         }
         
         if (inspector) updateFields += `, inspector_nombre = @inspector`;
@@ -1748,6 +1760,14 @@ app.put('/api/lotes/:id/mover', async (req, res) => {
         if (destinoNombre === 'Calidad') {
             broadcast('NUEVO_LOTE_CALIDAD', {
                 lote: loteCodigo,
+                timestamp: new Date()
+            });
+        }
+        
+        if (destinoNombre === 'RH' || destinoNombre === 'Recepção') {
+            broadcast('LOTE_INGRESADO_RH', {
+                lote: loteCodigo,
+                operador: operador || 'Sistema',
                 timestamp: new Date()
             });
         }
@@ -1921,9 +1941,10 @@ app.get('/api/atrasos', async (req, res) => {
 });
 
 // ============================================
-// ===== ENDPOINTS PARA MÓDULO RH =====
+// ===== ENDPOINTS PARA MÓDULO RH (CORREGIDOS) =====
 // ============================================
 
+// Login de operador RH
 app.post('/api/rh/operadores/login', async (req, res) => {
     try {
         const { codigo } = req.body;
@@ -1934,157 +1955,127 @@ app.post('/api/rh/operadores/login', async (req, res) => {
         
         await connectDB();
         
-        const tableCheck = await pool.request().query(`
-            SELECT COUNT(*) as existe FROM sysobjects 
-            WHERE name='rh_operadores' AND xtype='U'
-        `);
-        
-        if (tableCheck.recordset[0].existe === 0) {
-            const operadoresDemo = [
-                { id: 1, codigo: 'RH001', nombre: 'María González', turno: 'Matutino', avatar: 'MG', color: '#3b82f6' },
-                { id: 2, codigo: 'RH002', nombre: 'Juan Pérez', turno: 'Vespertino', avatar: 'JP', color: '#10b981' },
-                { id: 3, codigo: 'RH003', nombre: 'Ana López', turno: 'Matutino', avatar: 'AL', color: '#8b5cf6' },
-                { id: 4, codigo: 'RH004', nombre: 'Carlos Ruiz', turno: 'Nocturno', avatar: 'CR', color: '#f59e0b' }
-            ];
-            const operador = operadoresDemo.find(o => o.codigo === codigo.toUpperCase());
-            if (operador) {
-                return res.json({ success: true, operador });
-            }
-            return res.status(401).json({ success: false, message: 'Código inválido' });
-        }
-        
+        // Buscar en la tabla rh_operadores
         const result = await pool.request()
             .input('codigo', sql.VarChar, codigo.toUpperCase())
             .query(`
-                SELECT id, codigo, nombre, avatar, color, turno, email, rol
+                SELECT id, codigo, nombre, email, avatar, color, turno, especialidad, experiencia, activo
                 FROM rh_operadores 
                 WHERE codigo = @codigo AND activo = 1
             `);
         
         if (result.recordset.length === 0) {
-            const operadoresDemo = [
-                { id: 1, codigo: 'RH001', nombre: 'María González', turno: 'Matutino', avatar: 'MG', color: '#3b82f6' },
-                { id: 2, codigo: 'RH002', nombre: 'Juan Pérez', turno: 'Vespertino', avatar: 'JP', color: '#10b981' },
-                { id: 3, codigo: 'RH003', nombre: 'Ana López', turno: 'Matutino', avatar: 'AL', color: '#8b5cf6' },
-                { id: 4, codigo: 'RH004', nombre: 'Carlos Ruiz', turno: 'Nocturno', avatar: 'CR', color: '#f59e0b' }
-            ];
-            const operador = operadoresDemo.find(o => o.codigo === codigo.toUpperCase());
-            if (operador) {
-                return res.json({ success: true, operador, source: 'demo' });
-            }
-            return res.status(401).json({ success: false, message: 'Código inválido' });
+            return res.status(401).json({ success: false, message: 'Código de carnet inválido' });
         }
         
         const operador = result.recordset[0];
         
+        // Actualizar último acceso
+        await pool.request()
+            .input('id', sql.Int, operador.id)
+            .query('UPDATE rh_operadores SET ultimo_acceso = GETDATE() WHERE id = @id');
+        
         res.json({
             success: true,
-            operador
+            operador: {
+                id: operador.id,
+                codigo: operador.codigo,
+                nombre: operador.nombre,
+                email: operador.email,
+                avatar: operador.avatar || operador.nombre?.charAt(0).toUpperCase(),
+                color: operador.color || '#3b82f6',
+                turno: operador.turno || 'Matutino',
+                especialidad: operador.especialidad,
+                experiencia: operador.experiencia
+            }
         });
         
     } catch (error) {
-        const operadoresDemo = [
-            { id: 1, codigo: 'RH001', nombre: 'María González', turno: 'Matutino', avatar: 'MG', color: '#3b82f6' },
-            { id: 2, codigo: 'RH002', nombre: 'Juan Pérez', turno: 'Vespertino', avatar: 'JP', color: '#10b981' },
-            { id: 3, codigo: 'RH003', nombre: 'Ana López', turno: 'Matutino', avatar: 'AL', color: '#8b5cf6' },
-            { id: 4, codigo: 'RH004', nombre: 'Carlos Ruiz', turno: 'Nocturno', avatar: 'CR', color: '#f59e0b' }
-        ];
-        const operador = operadoresDemo.find(o => o.codigo === req.body.codigo?.toUpperCase());
-        if (operador) {
-            return res.json({ success: true, operador, source: 'demo-error' });
-        }
-        res.status(500).json({ success: false, message: 'Error interno' });
+        console.error('Error en login operador RH:', error);
+        res.status(500).json({ success: false, message: 'Error interno del servidor' });
     }
 });
 
+// Obtener lotes pendientes en RH (CORREGIDO)
 app.get('/api/rh/lotes-pendientes', async (req, res) => {
     try {
         await connectDB();
+        
         const result = await pool.request().query(`
             SELECT 
-                l.id,
-                l.codigo,
+                l.id, l.codigo, 
                 ISNULL(l.producto, 'Pendiente') as producto,
                 ISNULL(l.cliente, 'Pendiente') as cliente,
                 ISNULL(l.cantidad, 100) as cantidad,
                 ISNULL(l.prioridad, 'media') as prioridad,
                 l.area_actual,
-                ISNULL(l.rh_status, 'no_ingresado') as rh_status,
+                l.rh_status,
                 l.fecha_ingreso_rh as fechaIngresoRH,
                 l.motivo_ingreso as motivoIngreso,
                 l.observaciones_ingreso as observacionesIngreso,
                 l.operador_ingreso as operadorIngreso,
-                CASE 
-                    WHEN l.fecha_ingreso_rh IS NOT NULL 
-                    THEN DATEDIFF(MINUTE, l.fecha_ingreso_rh, GETDATE())
-                    ELSE 0
-                END as minutos_espera
+                DATEDIFF(MINUTE, l.fecha_ingreso_rh, GETDATE()) as minutos_espera
             FROM lotes l
-            WHERE l.rh_status = 'en_espera' AND l.area_actual = 'RH'
+            WHERE (l.area_actual = 'RH' OR l.area_actual = 'Recepción')
+              AND (l.rh_status = 'en_espera' OR l.rh_status IS NULL)
+              AND l.estado != 'completado'
             ORDER BY 
                 CASE l.prioridad WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END,
                 l.fecha_ingreso_rh ASC
         `);
+        
         res.json(result.recordset);
+        
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error('Error en /api/rh/lotes-pendientes:', error);
+        res.json([]);
     }
 });
 
+// Obtener historial RH
 app.get('/api/rh/historial', async (req, res) => {
     try {
         await connectDB();
         
         const result = await pool.request().query(`
             SELECT 
-                h.id,
-                h.lote_id as id,
-                h.lote_codigo as codigo,
-                ISNULL(h.producto, 'Pendiente') as producto,
-                ISNULL(h.cliente, 'Pendiente') as cliente,
-                ISNULL(h.cantidad, 100) as cantidad,
-                ISNULL(h.prioridad, 'media') as prioridad,
-                h.operador_salida as operadorSalida,
-                h.fecha_ingreso as fechaIngresoRH,
-                h.fecha_salida as fechaSalidaRH,
-                ISNULL(h.tiempo_espera, 0) as tiempoEnRH,
-                h.destino as destinoSalida,
-                h.motivo_salida as motivoSalida,
-                h.observaciones_salida as observacionesSalida,
-                h.motivo_ingreso as motivoIngreso,
-                h.observaciones_ingreso as observacionesIngreso,
-                h.operador_ingreso as operadorIngreso,
-                'completado' as rh_status
-            FROM rh_historial h
-            ORDER BY h.fecha_salida DESC
+                id, lote_id as loteId, lote_codigo as codigo,
+                ISNULL(producto, 'Pendiente') as producto,
+                ISNULL(cliente, 'Pendiente') as cliente,
+                ISNULL(cantidad, 100) as cantidad,
+                ISNULL(prioridad, 'media') as prioridad,
+                operador_ingreso as operadorIngreso,
+                operador_salida as operadorSalida,
+                fecha_ingreso as fechaIngresoRH,
+                fecha_salida as fechaSalidaRH,
+                tiempo_espera as tiempoEnRH,
+                destino as destinoSalida,
+                motivo_ingreso as motivoIngreso,
+                motivo_salida as motivoSalida,
+                observaciones_ingreso as observacionesIngreso,
+                observaciones_salida as observacionesSalida
+            FROM rh_historial 
+            ORDER BY fecha_salida DESC
         `);
         
         res.json(result.recordset);
         
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error('Error en /api/rh/historial:', error);
+        res.json([]);
     }
 });
 
+// Ingresar lote a RH
 app.post('/api/rh/ingresar-lote', async (req, res) => {
     try {
         const { loteId, loteCodigo, operadorId, operadorNombre, motivo, observaciones, fechaIngreso } = req.body;
         
+        if (!loteId || !loteCodigo) {
+            return res.status(400).json({ error: 'Lote requerido' });
+        }
+        
         await connectDB();
-        
-        const loteCheck = await pool.request()
-            .input('id', sql.Int, loteId)
-            .query('SELECT id, codigo, rh_status FROM lotes WHERE id = @id');
-        
-        if (loteCheck.recordset.length === 0) {
-            return res.status(404).json({ error: 'Lote no encontrado' });
-        }
-        
-        const lote = loteCheck.recordset[0];
-        
-        if (lote.rh_status === 'en_espera') {
-            return res.status(400).json({ error: 'El lote ya está en RH' });
-        }
         
         const fechaIngresoRH = fechaIngreso ? new Date(fechaIngreso) : new Date();
         
@@ -2092,7 +2083,7 @@ app.post('/api/rh/ingresar-lote', async (req, res) => {
             .input('id', sql.Int, loteId)
             .input('motivo', sql.VarChar, motivo || 'Ingreso a RH')
             .input('observaciones', sql.Text, observaciones || '')
-            .input('operadorNombre', sql.VarChar, operadorNombre)
+            .input('operadorNombre', sql.VarChar, operadorNombre || 'Sistema')
             .input('fechaIngreso', sql.DateTime, fechaIngresoRH)
             .query(`
                 UPDATE lotes 
@@ -2106,82 +2097,28 @@ app.post('/api/rh/ingresar-lote', async (req, res) => {
                 WHERE id = @id
             `);
         
-        await registrarMovimiento(loteId, loteCodigo, null, 'RH', operadorNombre, false, `Ingreso a RH: ${motivo || 'Ingreso a RH'}`);
-        
-        broadcast('LOTE_INGRESADO_RH', {
-            lote: loteCodigo,
-            operador: operadorNombre,
-            motivo,
-            timestamp: new Date()
-        });
-        
-        res.json({ success: true, message: 'Lote ingresado a RH correctamente', fechaIngreso: fechaIngresoRH });
+        res.json({ success: true, message: 'Lote ingresado a RH correctamente' });
         
     } catch (error) {
-        console.error('Error en ingreso RH:', error);
+        console.error('Error en /api/rh/ingresar-lote:', error);
         res.status(500).json({ error: error.message });
     }
 });
 
-app.post('/api/rh/salida', async (req, res) => {
+// Mover lote desde RH (salida)
+app.post('/api/rh/mover-lote', async (req, res) => {
     try {
-        const { loteId, areaDestino, areaCodigo, operadorId, operadorNombre, motivo, observaciones } = req.body;
+        const { loteId, areaDestino, operadorNombre, motivo, observaciones } = req.body;
         
-        let areaId = 1;
-        if (areaCodigo) {
-            const areaResult = await pool.request()
-                .input('codigo', sql.VarChar, areaCodigo)
-                .query('SELECT id FROM areas WHERE codigo = @codigo');
-            if (areaResult.recordset.length > 0) {
-                areaId = areaResult.recordset[0].id;
-            }
+        if (!loteId || !areaDestino) {
+            return res.status(400).json({ error: 'Lote y destino requeridos' });
         }
-        
-        const response = await fetch(`http://localhost:${port}/api/lotes/${loteId}/mover`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                areaId: areaId,
-                areaNombre: areaDestino,
-                desde: 'RH',
-                operador: operadorNombre,
-                motivo: motivo,
-                observaciones: observaciones,
-                fechaSalidaRH: new Date().toISOString()
-            })
-        });
-        
-        const resultado = await response.json();
-        
-        if (response.ok) {
-            broadcast('LOTE_SALIDA_RH', {
-                loteId,
-                destino: areaDestino,
-                operador: operadorNombre,
-                timestamp: new Date()
-            });
-            
-            res.json({ success: true, message: 'Lote enviado correctamente', ...resultado });
-        } else {
-            res.status(500).json(resultado);
-        }
-        
-    } catch (error) {
-        console.error('Error en salida RH:', error);
-        res.status(500).json({ error: error.message });
-    }
-});
-
-app.put('/api/rh/salida-lote/:id', async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { destino, observaciones, operadorNombre } = req.body;
         
         await connectDB();
         
         const loteInfo = await pool.request()
-            .input('id', sql.Int, id)
-            .query('SELECT codigo, producto, cliente, cantidad, fecha_ingreso_rh FROM lotes WHERE id = @id');
+            .input('id', sql.Int, loteId)
+            .query('SELECT codigo, fecha_ingreso_rh FROM lotes WHERE id = @id');
         
         if (loteInfo.recordset.length === 0) {
             return res.status(404).json({ error: 'Lote no encontrado' });
@@ -2195,9 +2132,12 @@ app.put('/api/rh/salida-lote/:id', async (req, res) => {
         }
         
         await pool.request()
-            .input('id', sql.Int, id)
-            .input('destino', sql.VarChar, destino || 'Producción')
+            .input('id', sql.Int, loteId)
+            .input('destino', sql.VarChar, areaDestino)
             .input('tiempoEspera', sql.Int, tiempoEspera)
+            .input('operadorNombre', sql.VarChar, operadorNombre || 'Sistema')
+            .input('motivo', sql.VarChar, motivo || 'Movimiento')
+            .input('observaciones', sql.Text, observaciones || '')
             .query(`
                 UPDATE lotes 
                 SET rh_status = 'completado',
@@ -2205,55 +2145,63 @@ app.put('/api/rh/salida-lote/:id', async (req, res) => {
                     fecha_salida_rh = GETDATE(),
                     tiempo_en_rh = @tiempoEspera,
                     destino_salida = @destino,
+                    motivo_salida = @motivo,
+                    observaciones_salida = @observaciones,
+                    operador_salida = @operadorNombre,
                     updated_at = GETDATE()
                 WHERE id = @id
             `);
         
-        await registrarMovimiento(id, lote.codigo, 'RH', destino || 'Producción', operadorNombre || 'Sistema', false, `Salida de RH hacia ${destino || 'Producción'}`);
-        
+        // Guardar en historial
         await pool.request()
-            .input('loteId', sql.Int, id)
+            .input('loteId', sql.Int, loteId)
             .input('loteCodigo', sql.VarChar, lote.codigo)
-            .input('producto', sql.VarChar, lote.producto || '')
-            .input('cliente', sql.VarChar, lote.cliente || '')
-            .input('cantidad', sql.Int, lote.cantidad || 0)
-            .input('operadorNombre', sql.VarChar, operadorNombre || 'Sistema')
-            .input('fechaIngreso', sql.DateTime, lote.fecha_ingreso_rh)
-            .input('fechaSalida', sql.DateTime, new Date())
             .input('tiempoEspera', sql.Int, tiempoEspera)
-            .input('destino', sql.VarChar, destino || 'Producción')
+            .input('destino', sql.VarChar, areaDestino)
+            .input('operadorNombre', sql.VarChar, operadorNombre || 'Sistema')
+            .input('motivo', sql.VarChar, motivo || 'Movimiento')
             .input('observaciones', sql.Text, observaciones || '')
             .query(`
-                INSERT INTO rh_historial (lote_id, lote_codigo, producto, cliente, cantidad, 
-                    operador_salida, fecha_ingreso, fecha_salida, tiempo_espera, destino, observaciones_salida)
-                VALUES (@loteId, @loteCodigo, @producto, @cliente, @cantidad, 
-                    @operadorNombre, @fechaIngreso, @fechaSalida, @tiempoEspera, @destino, @observaciones)
+                INSERT INTO rh_historial (lote_id, lote_codigo, operador_salida, fecha_salida, tiempo_espera, destino, motivo_salida, observaciones_salida)
+                VALUES (@loteId, @loteCodigo, @operadorNombre, GETDATE(), @tiempoEspera, @destino, @motivo, @observaciones)
             `);
         
-        broadcast('LOTE_SALIDA_RH', {
-            lote: lote.codigo,
-            destino: destino || 'Producción',
-            tiempoEspera,
-            timestamp: new Date()
-        });
-        
-        res.json({ success: true, message: 'Lote marcado como salida', tiempoEspera });
+        res.json({ success: true, message: 'Lote enviado correctamente', tiempoEspera });
         
     } catch (error) {
-        console.error('Error en salida lote:', error);
+        console.error('Error en /api/rh/mover-lote:', error);
         res.status(500).json({ error: error.message });
     }
 });
 
+// Obtener estadísticas RH
 app.get('/api/rh/estadisticas', async (req, res) => {
     try {
         await connectDB();
         
-        const enEspera = await pool.request().query("SELECT COUNT(*) as total FROM lotes WHERE rh_status = 'en_espera'");
-        const completados = await pool.request().query("SELECT COUNT(*) as total FROM rh_historial");
-        const tiempoPromedio = await pool.request().query("SELECT AVG(tiempo_espera) as promedio FROM rh_historial");
-        const ingresosHoy = await pool.request().query("SELECT COUNT(*) as total FROM lotes WHERE CAST(fecha_ingreso_rh AS DATE) = CAST(GETDATE() AS DATE)");
-        const salidasHoy = await pool.request().query("SELECT COUNT(*) as total FROM rh_historial WHERE CAST(fecha_salida AS DATE) = CAST(GETDATE() AS DATE)");
+        const enEspera = await pool.request().query(`
+            SELECT COUNT(*) as total FROM lotes 
+            WHERE (rh_status = 'en_espera' OR (area_actual = 'RH' AND rh_status IS NULL))
+              AND area_actual = 'RH'
+        `);
+        
+        const ingresosHoy = await pool.request().query(`
+            SELECT COUNT(*) as total FROM lotes 
+            WHERE CAST(fecha_ingreso_rh AS DATE) = CAST(GETDATE() AS DATE)
+        `);
+        
+        const salidasHoy = await pool.request().query(`
+            SELECT COUNT(*) as total FROM rh_historial 
+            WHERE CAST(fecha_salida AS DATE) = CAST(GETDATE() AS DATE)
+        `);
+        
+        const tiempoPromedio = await pool.request().query(`
+            SELECT ISNULL(AVG(tiempo_espera), 0) as promedio FROM rh_historial
+        `);
+        
+        const totalProcesados = await pool.request().query(`
+            SELECT COUNT(*) as total FROM rh_historial
+        `);
         
         const porDestino = await pool.request().query(`
             SELECT destino, COUNT(*) as cantidad 
@@ -2271,11 +2219,11 @@ app.get('/api/rh/estadisticas', async (req, res) => {
             
             const ingresosDia = await pool.request()
                 .input('fecha', sql.Date, fechaStr)
-                .query("SELECT COUNT(*) as total FROM lotes WHERE CAST(fecha_ingreso_rh AS DATE) = @fecha");
+                .query(`SELECT COUNT(*) as total FROM lotes WHERE CAST(fecha_ingreso_rh AS DATE) = @fecha`);
             
             const salidasDia = await pool.request()
                 .input('fecha', sql.Date, fechaStr)
-                .query("SELECT COUNT(*) as total FROM rh_historial WHERE CAST(fecha_salida AS DATE) = @fecha");
+                .query(`SELECT COUNT(*) as total FROM rh_historial WHERE CAST(fecha_salida AS DATE) = @fecha`);
             
             diarias.push({
                 fecha: fechaStr,
@@ -2290,13 +2238,13 @@ app.get('/api/rh/estadisticas', async (req, res) => {
             tiempoPromedio: Math.round(tiempoPromedio.recordset[0].promedio || 0),
             ingresosHoy: ingresosHoy.recordset[0].total || 0,
             salidasHoy: salidasHoy.recordset[0].total || 0,
-            totalProcesados: completados.recordset[0].total || 0,
+            totalProcesados: totalProcesados.recordset[0].total || 0,
             porDestino: porDestino.recordset,
-            diarias: diarias,
-            destinos: porDestino.recordset.map(d => ({ ...d, icono: '📍', color: '#3b82f6' }))
+            diarias: diarias
         });
         
     } catch (error) {
+        console.error('Error en /api/rh/estadisticas:', error);
         res.json({
             enEspera: 0,
             completadosHoy: 0,
@@ -2305,30 +2253,61 @@ app.get('/api/rh/estadisticas', async (req, res) => {
             salidasHoy: 0,
             totalProcesados: 0,
             porDestino: [],
-            diarias: [],
-            destinos: []
+            diarias: []
         });
     }
 });
 
+// Obtener operadores RH
 app.get('/api/rh/operadores', async (req, res) => {
     try {
         await connectDB();
+        
         const result = await pool.request().query(`
-            SELECT id, codigo, nombre, avatar, color, turno, email, rol
-            FROM rh_operadores WHERE activo = 1 ORDER BY nombre
+            SELECT id, codigo, nombre, email, avatar, color, turno, especialidad, experiencia
+            FROM rh_operadores 
+            WHERE activo = 1 
+            ORDER BY nombre
         `);
+        
         res.json(result.recordset);
+        
     } catch (error) {
-        const operadoresDemo = [
-            { id: 1, codigo: 'RH001', nombre: 'María González', turno: 'Matutino', avatar: 'MG', color: '#3b82f6' },
-            { id: 2, codigo: 'RH002', nombre: 'Juan Pérez', turno: 'Vespertino', avatar: 'JP', color: '#10b981' },
-            { id: 3, codigo: 'RH003', nombre: 'Ana López', turno: 'Matutino', avatar: 'AL', color: '#8b5cf6' },
-            { id: 4, codigo: 'RH004', nombre: 'Carlos Ruiz', turno: 'Nocturno', avatar: 'CR', color: '#f59e0b' }
-        ];
-        res.json(operadoresDemo);
+        console.error('Error en /api/rh/operadores:', error);
+        res.json([]);
     }
 });
+
+// Endpoint para forzar actualización de lotes en RH
+app.post('/api/rh/actualizar-estados', async (req, res) => {
+    try {
+        await connectDB();
+        
+        const result = await pool.request().query(`
+            UPDATE lotes 
+            SET rh_status = 'en_espera', 
+                fecha_ingreso_rh = ISNULL(fecha_ingreso_rh, GETDATE())
+            WHERE area_actual = 'RH' 
+              AND (rh_status IS NULL OR rh_status = 'no_ingresado' OR rh_status = '')
+            
+            SELECT @@ROWCOUNT as actualizados
+        `);
+        
+        console.log(`✅ Actualizados ${result.recordset[0]?.actualizados || 0} lotes a estado 'en_espera' en RH`);
+        
+        res.json({ 
+            success: true, 
+            mensaje: `Actualizados ${result.recordset[0]?.actualizados || 0} lotes`,
+            actualizados: result.recordset[0]?.actualizados || 0
+        });
+        
+    } catch (error) {
+        console.error('Error actualizando estados:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+console.log('✅ Endpoints RH cargados correctamente');
 
 // ============================================
 // ===== ENDPOINTS PARA ÁREA DE SUBLIMADO =====
@@ -2652,13 +2631,9 @@ app.get('/api/sublimado/supervisores', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
-
 app.post('/api/sublimado/asignar-lote', async (req, res) => {
     try {
-        console.log('🔴 ===== ASIGNACIÓN DE LOTE RECIBIDA =====');
-        const { loteId, loteCodigo, maquinaId, maquinaNombre, supervisorId, supervisorNombre, operadorId, observaciones } = req.body;
-        
-        console.log(`📊 Datos: loteId=${loteId}, loteCodigo=${loteCodigo}, maquinaId=${maquinaId}, supervisorId=${supervisorId}`);
+        const { loteId, loteCodigo, maquinaId, maquinaNombre, supervisorId, supervisorNombre, operadorId } = req.body;
         
         if (!loteId || !maquinaId || !supervisorId) {
             return res.status(400).json({ error: 'Lote, máquina y supervisor son requeridos' });
@@ -2668,31 +2643,22 @@ app.post('/api/sublimado/asignar-lote', async (req, res) => {
         
         const maquinaCheck = await pool.request()
             .input('id', sql.Int, maquinaId)
-            .query('SELECT id, estado, nombre FROM maquinas_sublimado WHERE id = @id');
+            .query('SELECT estado FROM maquinas_sublimado WHERE id = @id');
         
-        if (maquinaCheck.recordset.length === 0) {
-            return res.status(404).json({ error: 'Máquina no encontrada' });
-        }
-        
-        const maquina = maquinaCheck.recordset[0];
-        console.log(`🔍 Máquina: ${maquina.nombre} - Estado: ${maquina.estado}`);
-        
-        if (maquina.estado !== 'disponible') {
-            return res.status(400).json({ error: 'La máquina no está disponible' });
+        if (maquinaCheck.recordset.length === 0 || maquinaCheck.recordset[0].estado !== 'disponible') {
+            return res.status(400).json({ error: 'Máquina no disponible' });
         }
         
         const loteInfo = await pool.request()
             .input('id', sql.Int, loteId)
-            .query('SELECT id, codigo, area_actual, cantidad, cliente, producto FROM lotes WHERE id = @id');
+            .query('SELECT area_actual, cantidad FROM lotes WHERE id = @id');
         
         if (loteInfo.recordset.length === 0) {
             return res.status(404).json({ error: 'Lote no encontrado' });
         }
         
-        const lote = loteInfo.recordset[0];
-        const cantidadTotal = lote.cantidad || 0;
-        
-        console.log(`🔍 Lote: ${lote.codigo} - Área: ${lote.area_actual} - Cantidad: ${cantidadTotal}`);
+        const cantidadTotal = loteInfo.recordset[0].cantidad || 0;
+        const areaAnterior = loteInfo.recordset[0].area_actual;
         
         await pool.request()
             .input('maquinaId', sql.Int, maquinaId)
@@ -2701,34 +2667,26 @@ app.post('/api/sublimado/asignar-lote', async (req, res) => {
             .input('operadorId', sql.Int, operadorId || null)
             .query(`
                 UPDATE maquinas_sublimado 
-                SET estado = 'ocupada', 
-                    lote_actual = @loteCodigo,
-                    supervisor_asignado = @supervisorNombre,
-                    operador_asignado = @operadorId,
-                    fecha_asignacion = GETDATE(),
-                    updated_at = GETDATE() 
+                SET estado = 'ocupada', lote_actual = @loteCodigo, 
+                    supervisor_asignado = @supervisorNombre, operador_asignado = @operadorId, 
+                    fecha_asignacion = GETDATE() 
                 WHERE id = @maquinaId
             `);
-        console.log('✅ Máquina actualizada a OCUPADA');
         
         await pool.request()
             .input('loteId', sql.Int, loteId)
             .input('supervisorNombre', sql.VarChar, supervisorNombre)
             .query(`
                 UPDATE lotes 
-                SET estado = 'en_proceso', 
-                    responsable = @supervisorNombre, 
-                    area_actual = 'Sublimado', 
-                    updated_at = GETDATE() 
+                SET estado = 'en_proceso', area_actual = 'Sublimado', 
+                    responsable = @supervisorNombre 
                 WHERE id = @loteId
             `);
-        console.log('✅ Lote actualizado a EN PROCESO');
         
-        const prodResult = await pool.request()
+        // 🔥 CORRECCIÓN: Usar GETDATE() de SQL Server (hora local del servidor)
+        const result = await pool.request()
             .input('loteId', sql.Int, loteId)
             .input('loteCodigo', sql.VarChar, loteCodigo)
-            .input('cliente', sql.VarChar, lote.cliente || '')
-            .input('producto', sql.VarChar, lote.producto || '')
             .input('maquinaId', sql.Int, maquinaId)
             .input('maquinaNombre', sql.VarChar, maquinaNombre)
             .input('supervisorId', sql.Int, supervisorId)
@@ -2737,36 +2695,30 @@ app.post('/api/sublimado/asignar-lote', async (req, res) => {
             .input('cantidadTotal', sql.Int, cantidadTotal)
             .query(`
                 INSERT INTO produccion_sublimado 
-                    (lote_id, lote_codigo, cliente, producto, maquina_id, maquina_nombre, 
-                     supervisor_id, supervisor_nombre, operador_id, cantidad_total, fecha_inicio, estado)
+                    (lote_id, lote_codigo, maquina_id, maquina_nombre, 
+                     supervisor_id, supervisor_nombre, operador_id, cantidad_total, 
+                     fecha_inicio, estado)
+                OUTPUT INSERTED.id, INSERTED.fecha_inicio
                 VALUES 
-                    (@loteId, @loteCodigo, @cliente, @producto, @maquinaId, @maquinaNombre,
-                     @supervisorId, @supervisorNombre, @operadorId, @cantidadTotal, GETDATE(), 'en_proceso');
-                
-                SELECT SCOPE_IDENTITY() as id;
+                    (@loteId, @loteCodigo, @maquinaId, @maquinaNombre,
+                     @supervisorId, @supervisorNombre, @operadorId, @cantidadTotal,
+                     GETDATE(), 'en_proceso')
             `);
-        console.log('✅ Registro de producción creado, ID:', prodResult.recordset[0]?.id);
         
-        await registrarMovimiento(loteId, loteCodigo, lote.area_actual, 'Sublimado', supervisorNombre, false, `Asignado a máquina ${maquinaNombre}`);
-        console.log('✅ Movimiento registrado');
+        console.log('✅ Lote asignado con fecha_inicio (hora local):', new Date());
+        
+        await registrarMovimiento(loteId, loteCodigo, areaAnterior, 'Sublimado', supervisorNombre);
         
         broadcast('LOTE_ASIGNADO_SUBLIMADO', {
             lote: loteCodigo,
             maquina: maquinaNombre,
-            supervisor: supervisorNombre,
-            timestamp: new Date()
+            supervisor: supervisorNombre
         });
-        console.log('✅ Broadcast enviado');
-        
-        const maquinaActualizada = await pool.request()
-            .input('id', sql.Int, maquinaId)
-            .query('SELECT * FROM maquinas_sublimado WHERE id = @id');
         
         res.json({ 
             success: true, 
             message: `Lote ${loteCodigo} asignado a ${maquinaNombre}`,
-            maquina: maquinaActualizada.recordset[0],
-            produccionId: prodResult.recordset[0].id
+            produccionId: result.recordset[0]?.id
         });
         
     } catch (error) {
@@ -3448,7 +3400,7 @@ app.get('/api/reportes/json', async (req, res) => {
                 l.fecha_inicio as fecha,
                 l.fecha_fin as fecha_fin,
                 l.progreso,
-                l.tiempo_real as tiempo_minutos,
+                l.tiempo_real as tempo_minutos,
                 CASE 
                     WHEN l.progreso >= 100 THEN 'Completado'
                     WHEN l.progreso >= 75 THEN 'Avanzado'
@@ -4405,7 +4357,7 @@ app.post('/api/auth/admin/login', async (req, res) => {
   console.log('📥 [ADMIN LOGIN] Intentando login con contraseña:', req.body.password);
   try {
     const { password } = req.body;
-    const adminPassword = process.env.ADMIN_PASSWORD || 'Admin123!';
+    const adminPassword = process.env.ADMIN_PASSWORD || 'TEGRA2026';
     
     console.log('📥 [ADMIN LOGIN] Contraseña recibida:', password);
     console.log('📥 [ADMIN LOGIN] Contraseña esperada:', adminPassword);
@@ -4789,7 +4741,452 @@ app.post('/api/calidad/inspector/login', async (req, res) => {
         res.status(500).json({ success: false, message: 'Error interno' });
     }
 });
+// ============================================
+// ===== ENDPOINTS PARA MICELANEOS =====
+// ===== CON SINCRONIZACIÓN CON LOTES =====
+// ============================================
 
+// Obtener todos los lotes
+app.get('/api/micelanios/lotes', async (req, res) => {
+    try {
+        await connectDB();
+        
+        const result = await pool.request().query(`
+            SELECT 
+                l.id, l.codigo, l.nombre, l.icono, l.color_hex, l.activo, l.created_at,
+                COUNT(r.id) as registros_count,
+                (
+                    SELECT TOP 1 
+                        JSON_OBJECT(
+                            'registro_id': r2.registro_id,
+                            'area_origen': r2.area_origen,
+                            'area_destino': r2.area_destino,
+                            'tipo': r2.tipo
+                        )
+                    FROM micelanios_registros r2 
+                    WHERE r2.lote_id = l.id 
+                    ORDER BY r2.created_at DESC
+                ) as ultimo_registro,
+                (
+                    SELECT TOP 3 
+                        JSON_OBJECT(
+                            'registro_id': r3.registro_id,
+                            'area_origen': r3.area_origen,
+                            'area_destino': r3.area_destino,
+                            'tipo': r3.tipo
+                        )
+                    FROM micelanios_registros r3 
+                    WHERE r3.lote_id = l.id 
+                    ORDER BY r3.created_at DESC
+                    FOR JSON PATH
+                ) as ultimos_movimientos
+            FROM micelanios_lotes l
+            LEFT JOIN micelanios_registros r ON l.id = r.lote_id
+            WHERE l.activo = 1
+            GROUP BY l.id, l.codigo, l.nombre, l.icono, l.color_hex, l.activo, l.created_at
+            ORDER BY l.created_at DESC
+        `);
+        
+        const lotes = result.recordset.map(lote => ({
+            ...lote,
+            ultimo_registro: lote.ultimo_registro ? JSON.parse(lote.ultimo_registro) : null,
+            ultimos_movimientos: lote.ultimos_movimientos ? JSON.parse(lote.ultimos_movimientos) : []
+        }));
+        
+        res.json({ success: true, lotes });
+    } catch (error) {
+        console.error('Error obteniendo lotes:', error);
+        res.json({ success: false, lotes: [], error: error.message });
+    }
+});
+
+// Crear nuevo lote
+app.post('/api/micelanios/lotes', async (req, res) => {
+    try {
+        const { codigo, nombre } = req.body;
+        
+        if (!codigo) {
+            return res.status(400).json({ error: 'Código requerido' });
+        }
+        
+        await connectDB();
+        
+        const exists = await pool.request()
+            .input('codigo', sql.VarChar, codigo.toUpperCase())
+            .query('SELECT id FROM micelanios_lotes WHERE codigo = @codigo');
+        
+        if (exists.recordset.length > 0) {
+            return res.status(400).json({ error: 'El lote ya existe' });
+        }
+        
+        const colores = ['#3b82f6', '#8b5cf6', '#ec4899', '#10b981', '#f59e0b', '#ef4444'];
+        const colorRandom = colores[Math.floor(Math.random() * colores.length)];
+        const iconos = ['📦', '📫', '📭', '⚡', '🎯', '💎'];
+        const iconoRandom = iconos[Math.floor(Math.random() * iconos.length)];
+        
+        const result = await pool.request()
+            .input('codigo', sql.VarChar, codigo.toUpperCase())
+            .input('nombre', sql.VarChar, nombre || codigo)
+            .input('icono', sql.VarChar, iconoRandom)
+            .input('color_hex', sql.VarChar, colorRandom)
+            .query(`
+                INSERT INTO micelanios_lotes (codigo, nombre, icono, color_hex, created_at)
+                OUTPUT INSERTED.id, INSERTED.codigo, INSERTED.nombre, INSERTED.icono, INSERTED.color_hex
+                VALUES (@codigo, @nombre, @icono, @color_hex, GETDATE())
+            `);
+        
+        // 🔥 TAMBIÉN CREAR EN LA TABLA PRINCIPAL DE LOTES
+        try {
+            const loteExistente = await pool.request()
+                .input('codigo', sql.VarChar, codigo.toUpperCase())
+                .query('SELECT id FROM lotes WHERE codigo = @codigo');
+            
+            if (loteExistente.recordset.length === 0) {
+                await pool.request()
+                    .input('codigo', sql.VarChar, codigo.toUpperCase())
+                    .input('nombre', sql.VarChar, nombre || codigo)
+                    .query(`
+                        INSERT INTO lotes (codigo, producto, cliente, cantidad, estado, area_actual, fecha_inicio)
+                        VALUES (@codigo, 'Miceláneo', 'General', 1, 'pendiente', 'Recepción', GETDATE())
+                    `);
+                console.log(`✅ Lote ${codigo} creado también en tabla principal de lotes`);
+            }
+        } catch (error) {
+            console.warn('No se pudo crear en tabla lotes principal:', error.message);
+        }
+        
+        // Broadcast por WebSocket
+        broadcast('NUEVO_LOTE_MICELANEO', {
+            lote: result.recordset[0],
+            mensaje: `📦 Nuevo lote creado en Miceláneos: ${codigo}`,
+            timestamp: new Date()
+        });
+        
+        res.json({ success: true, lote: result.recordset[0] });
+    } catch (error) {
+        console.error('Error creando lote:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Obtener registros de un lote
+app.get('/api/micelanios/registros/:loteId', async (req, res) => {
+    try {
+        const { loteId } = req.params;
+        
+        await connectDB();
+        
+        const result = await pool.request()
+            .input('loteId', sql.Int, loteId)
+            .query(`
+                SELECT 
+                    id, registro_id, codigo, tipo, area_origen, area_destino,
+                    cantidad, prioridad, estado, created_at as fecha_registro, hora_registro, operador
+                FROM micelanios_registros
+                WHERE lote_id = @loteId
+                ORDER BY created_at DESC
+            `);
+        
+        res.json({ success: true, registros: result.recordset });
+    } catch (error) {
+        console.error('Error obteniendo registros:', error);
+        res.json({ success: false, registros: [], error: error.message });
+    }
+});
+
+// 🔥 CREAR NUEVO REGISTRO - SINCRONIZADO CON LOTES
+app.post('/api/micelanios/registros', async (req, res) => {
+    try {
+        const { loteId, codigo, tipo, areaOrigen, areaDestino, cantidad, operador } = req.body;
+        
+        if (!loteId || !codigo || !tipo || !areaDestino) {
+            return res.status(400).json({ error: 'Datos incompletos' });
+        }
+        
+        await connectDB();
+        
+        // Obtener información del lote
+        const loteInfo = await pool.request()
+            .input('loteId', sql.Int, loteId)
+            .query('SELECT codigo as lote_codigo FROM micelanios_lotes WHERE id = @loteId');
+        
+        if (loteInfo.recordset.length === 0) {
+            return res.status(404).json({ error: 'Lote no encontrado' });
+        }
+        
+        const loteCodigo = loteInfo.recordset[0].lote_codigo;
+        
+        // Obtener próximo ID de registro
+        const nextIdResult = await pool.request()
+            .input('loteId', sql.Int, loteId)
+            .query(`
+                SELECT ISNULL(MAX(CAST(registro_id AS INT)), 0) + 1 as next_id
+                FROM micelanios_registros
+                WHERE lote_id = @loteId
+            `);
+        
+        const nextId = nextIdResult.recordset[0].next_id;
+        const registroId = nextId.toString();
+        
+        // Prioridad según el área destino
+        let prioridad = 'Media';
+        if (areaDestino === 'Calidad' || areaDestino === 'Incompleto') prioridad = 'Alta';
+        else if (areaDestino === 'Almacén') prioridad = 'Baja';
+        
+        const result = await pool.request()
+            .input('loteId', sql.Int, loteId)
+            .input('registroId', sql.VarChar, registroId)
+            .input('codigo', sql.VarChar, codigo.toUpperCase())
+            .input('tipo', sql.VarChar, tipo)
+            .input('areaOrigen', sql.VarChar, areaOrigen)
+            .input('areaDestino', sql.VarChar, areaDestino)
+            .input('cantidad', sql.Int, cantidad || 1)
+            .input('prioridad', sql.VarChar, prioridad)
+            .input('operador', sql.VarChar, operador || 'Sistema')
+            .input('horaRegistro', sql.VarChar, new Date().toLocaleTimeString())
+            .query(`
+                INSERT INTO micelanios_registros 
+                    (lote_id, registro_id, codigo, tipo, area_origen, area_destino, 
+                     cantidad, prioridad, estado, operador, hora_registro, created_at)
+                OUTPUT INSERTED.id, INSERTED.registro_id, INSERTED.codigo, INSERTED.tipo, 
+                       INSERTED.area_origen, INSERTED.area_destino, INSERTED.cantidad, 
+                       INSERTED.prioridad, INSERTED.estado, INSERTED.operador, INSERTED.created_at
+                VALUES 
+                    (@loteId, @registroId, @codigo, @tipo, @areaOrigen, @areaDestino,
+                     @cantidad, @prioridad, 'REGISTRADO', @operador, @horaRegistro, GETDATE())
+            `);
+        
+        const nuevoRegistro = result.recordset[0];
+        
+        // Registrar movimiento en la tabla de movimientos
+        await pool.request()
+            .input('registroId', sql.Int, nuevoRegistro.id)
+            .input('loteId', sql.Int, loteId)
+            .input('areaOrigen', sql.VarChar, areaOrigen)
+            .input('areaDestino', sql.VarChar, areaDestino)
+            .input('operador', sql.VarChar, operador || 'Sistema')
+            .query(`
+                INSERT INTO micelanios_movimientos (registro_id, lote_id, area_origen, area_destino, operador, fecha_movimiento)
+                VALUES (@registroId, @loteId, @areaOrigen, @areaDestino, @operador, GETDATE())
+            `);
+        
+        // 🔥🔥🔥 SINCRONIZAR CON LA TABLA PRINCIPAL DE LOTES 🔥🔥🔥
+        try {
+            // Buscar o crear el lote en la tabla principal
+            let lotePrincipal = await pool.request()
+                .input('codigo', sql.VarChar, loteCodigo)
+                .query('SELECT id, area_actual, estado FROM lotes WHERE codigo = @codigo');
+            
+            let lotePrincipalId;
+            
+            if (lotePrincipal.recordset.length === 0) {
+                // Crear lote en tabla principal
+                const nuevoLotePrincipal = await pool.request()
+                    .input('codigo', sql.VarChar, loteCodigo)
+                    .input('areaDestino', sql.VarChar, areaDestino)
+                    .query(`
+                        INSERT INTO lotes (codigo, producto, cliente, cantidad, estado, area_actual, fecha_inicio)
+                        OUTPUT INSERTED.id
+                        VALUES (@codigo, @tipo, 'Miceláneos', @cantidad, 'pendiente', @areaDestino, GETDATE())
+                    `);
+                lotePrincipalId = nuevoLotePrincipal.recordset[0].id;
+                console.log(`✅ Lote ${loteCodigo} creado en tabla principal`);
+            } else {
+                lotePrincipalId = lotePrincipal.recordset[0].id;
+                const areaAnterior = lotePrincipal.recordset[0].area_actual;
+                
+                // Mover lote a nueva área
+                await pool.request()
+                    .input('id', sql.Int, lotePrincipalId)
+                    .input('areaDestino', sql.VarChar, areaDestino)
+                    .input('estado', sql.VarChar, areaDestino === 'Almacén' ? 'completado' : 'en_proceso')
+                    .input('progreso', sql.Int, areaDestino === 'Almacén' ? 100 : 50)
+                    .query(`
+                        UPDATE lotes 
+                        SET area_actual = @areaDestino,
+                            estado = @estado,
+                            progreso = @progreso,
+                            updated_at = GETDATE()
+                        WHERE id = @id
+                    `);
+                
+                // Registrar movimiento en lotes_movimientos
+                await registrarMovimiento(
+                    lotePrincipalId, 
+                    loteCodigo, 
+                    areaAnterior, 
+                    areaDestino, 
+                    operador || 'Sistema',
+                    false,
+                    `Movimiento desde Miceláneos: ${tipo}`
+                );
+                
+                console.log(`✅ Lote ${loteCodigo} movido a ${areaDestino} en tabla principal`);
+            }
+            
+            // Broadcast para actualizar Trazabilidad en tempo real
+            broadcast('MOVIMIENTO_LOTE_MICELANEO', {
+                lote: loteCodigo,
+                desde: areaOrigen,
+                hacia: areaDestino,
+                registroId: registroId,
+                tipo: tipo,
+                cantidad: cantidad,
+                timestamp: new Date()
+            });
+            
+        } catch (error) {
+            console.error('❌ Error sincronizando con tabla principal:', error);
+        }
+        
+        // Broadcast para actualizar Miceláneos
+        broadcast('NUEVO_REGISTRO_MICELANEO', {
+            loteId: loteId,
+            loteCodigo: loteCodigo,
+            registro: nuevoRegistro,
+            timestamp: new Date()
+        });
+        
+        res.json({ success: true, registro: nuevoRegistro });
+        
+    } catch (error) {
+        console.error('Error creando registro:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Eliminar registro
+app.delete('/api/micelanios/registros/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        
+        await connectDB();
+        
+        // Obtener información del registro antes de eliminarlo
+        const registroInfo = await pool.request()
+            .input('id', sql.Int, id)
+            .query('SELECT lote_id, registro_id, area_destino FROM micelanios_registros WHERE id = @id');
+        
+        // Eliminar movimientos primero
+        await pool.request()
+            .input('id', sql.Int, id)
+            .query('DELETE FROM micelanios_movimientos WHERE registro_id = @id');
+        
+        // Eliminar registro
+        await pool.request()
+            .input('id', sql.Int, id)
+            .query('DELETE FROM micelanios_registros WHERE id = @id');
+        
+        res.json({ success: true });
+    } catch (error) {
+        console.error('Error eliminando registro:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+// ============================================
+// LOGIN POR CÓDIGO DE CARNET (UNIFICADO)
+// ============================================
+app.post('/api/auth/login-by-code', async (req, res) => {
+    try {
+        const { codigo } = req.body;
+        
+        if (!codigo) {
+            return res.status(400).json({ success: false, message: 'Código requerido' });
+        }
+        
+        await connectDB();
+        
+        let usuario = null;
+        let rol = null;
+        let area = null;
+        
+        // Buscar en todas las tablas de personal
+        const busquedas = [
+            { tabla: 'usuarios', query: `SELECT id, codigo, nombre, email, rol, avatar, color FROM usuarios WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'disenadores', query: `SELECT id, codigo, nombre, email, 'disenador' as rol, avatar, color FROM disenadores WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'operadores_sublimado', query: `SELECT id, codigo, nombre, email, 'operador' as rol, avatar, color FROM operadores_sublimado WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'supervisores_sublimado', query: `SELECT id, codigo, nombre, email, 'supervisor' as rol, avatar, color FROM supervisores_sublimado WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'operadores_plotter', query: `SELECT id, codigo, nombre, email, 'operador' as rol, avatar, color FROM operadores_plotter WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'supervisores_plotter', query: `SELECT id, codigo, nombre, email, 'supervisor' as rol, avatar, color FROM supervisores_plotter WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'calidad_inspectores', query: `SELECT id, codigo, nombre, email, 'calidad' as rol, avatar, color FROM calidad_inspectores WHERE codigo = @codigo AND activo = 1` },
+            { tabla: 'rh_operadores', query: `SELECT id, codigo, nombre, email, 'rh' as rol, avatar, color FROM rh_operadores WHERE codigo = @codigo AND activo = 1` }
+        ];
+        
+        for (const busqueda of busquedas) {
+            try {
+                const result = await pool.request()
+                    .input('codigo', sql.VarChar, codigo.toUpperCase())
+                    .query(busqueda.query);
+                
+                if (result.recordset.length > 0) {
+                    usuario = result.recordset[0];
+                    rol = usuario.rol;
+                    break;
+                }
+            } catch(e) {
+                console.log(`Error buscando en ${busqueda.tabla}:`, e.message);
+            }
+        }
+        
+        if (!usuario) {
+            return res.status(401).json({ success: false, message: 'Código de carnet inválido' });
+        }
+        
+        // Actualizar último acceso
+        try {
+            const tablaOrigen = busquedas.find(b => b.tabla === 
+                (rol === 'disenador' ? 'disenadores' :
+                 rol === 'operador' ? 'operadores_sublimado' :
+                 rol === 'supervisor' ? 'supervisores_sublimado' : 'usuarios')
+            )?.tabla;
+            
+            if (tablaOrigen) {
+                await pool.request()
+                    .input('id', sql.Int, usuario.id)
+                    .query(`UPDATE ${tablaOrigen} SET ultimo_acceso = GETDATE() WHERE id = @id`);
+            }
+        } catch(e) {}
+        
+        const token = jwt.sign(
+            { id: usuario.id, codigo: usuario.codigo, nombre: usuario.nombre, rol: usuario.rol },
+            process.env.JWT_SECRET || 'tegra_secret_key_2026',
+            { expiresIn: '8h' }
+        );
+        
+        res.json({
+            success: true,
+            token,
+            usuario: {
+                id: usuario.id,
+                codigo: usuario.codigo,
+                nombre: usuario.nombre,
+                email: usuario.email,
+                rol: usuario.rol,
+                avatar: usuario.avatar || usuario.nombre?.charAt(0).toUpperCase(),
+                color: usuario.color || '#3b82f6'
+            }
+        });
+        
+    } catch (error) {
+        console.error('Error en login por código:', error);
+        res.status(500).json({ success: false, message: 'Error interno del servidor' });
+    }
+    // Endpoint para verificar fechas de lotes en producción
+app.get('/api/sublimado/debug-fechas', async (req, res) => {
+    try {
+        await connectDB();
+        const result = await pool.request().query(`
+            SELECT id, lote_codigo, fecha_inicio, GETDATE() as ahora, 
+                   DATEDIFF(SECOND, fecha_inicio, GETDATE()) as segundos
+            FROM produccion_sublimado 
+            WHERE estado = 'en_proceso'
+        `);
+        res.json(result.recordset);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+});
 console.log('✅ Endpoints de administración cargados');
 // ============================================
 // ===== INICIAR SERVIDOR =====
@@ -4809,6 +5206,7 @@ app.listen(port, () => {
     console.log(`   POST   /api/sublimado/supervisor/login`);
     console.log(`   POST   /api/sublimado/operador/login`);
     console.log(`\n✨ Servidor listo para producción`);
+    console.log(`\n👑 ADMIN PASSWORD: TEGRA2026`);
 });
 
 connectDB().catch(console.error);
