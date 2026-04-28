@@ -178,9 +178,10 @@ const DisenoProduccion = () => {
     setTurnos(turnosCalculados);
   }, []);
 
-  // ================ FUNCIONES API ================
+  // ================ FUNCIONES API (ADAPTADAS A NUEVAS TABLAS) ================
   const cargarDisenadores = useCallback(async () => {
     try {
+      // ✅ NUEVA TABLA: empleados WHERE area='diseno' AND tipo='disenador'
       const response = await fetch(`${API_URL}/diseno/disenadores`);
       if (response.ok) {
         const data = await response.json();
@@ -196,10 +197,12 @@ const DisenoProduccion = () => {
 
   const cargarLotesDiseno = useCallback(async () => {
     try {
+      // ✅ NUEVA TABLA: lotes (no cambió)
       const response = await fetch(`${API_URL}/lotes`);
       if (response.ok) {
         const data = await response.json();
-        const enDiseno = data.filter(l => l.areaActual === 'Diseño');
+        // ✅ Adaptado: usa area_actual (nombre de columna en BD)
+        const enDiseno = data.filter(l => (l.areaActual || l.area_actual) === 'Diseño');
         setLotesDiseno(enDiseno);
         
         const publicos = enDiseno.filter(l => !l.disenadorAsignado || l.tipoAsignacion === 'publica');
@@ -209,7 +212,7 @@ const DisenoProduccion = () => {
         
         const completados = enDiseno.filter(l => l.estado === 'completado').length;
         const enProceso = enDiseno.filter(l => l.estado === 'en_proceso').length;
-        const tiempos = enDiseno.filter(l => l.tiempoReal).map(l => l.tiempoReal);
+        const tiempos = enDiseno.filter(l => l.tiempoReal || l.tiempo_real).map(l => l.tiempoReal || l.tiempo_real);
         const tiempoPromedio = tiempos.length > 0 
           ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) 
           : 0;
@@ -278,6 +281,7 @@ const DisenoProduccion = () => {
       return;
     }
     
+    // ✅ ADAPTADO: disenadores ahora viene de empleados
     const disenador = disenadores.find(d => d.id === parseInt(disenadorDestino));
     if (!disenador) {
       mostrarNotificacion('❌ Diseñador no encontrado', 'error');
@@ -285,6 +289,7 @@ const DisenoProduccion = () => {
     }
     
     try {
+      // ✅ NUEVO ENDPOINT: /api/diseno/asignar-privado
       const response = await fetch(`${API_URL}/diseno/asignar-privado`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -341,13 +346,15 @@ const DisenoProduccion = () => {
       
       if (response.ok) {
         const lote = await response.json();
+        // ✅ ADAPTADO: usa areaActual (camelCase del endpoint)
+        const areaActual = lote.areaActual || lote.area_actual;
         
-        if (lote.areaActual === 'Diseño' && lote.estado === 'en_proceso') {
+        if (areaActual === 'Diseño' && lote.estado === 'en_proceso') {
           setMensajeEscaner(`✅ Lote ${codigo} finalizado`);
           setTipoMensaje('success');
           mostrarNotificacion(`✅ Lote ${codigo} finalizado`, 'exito');
           
-          const tiempoReal = Math.floor((Date.now() - new Date(lote.fechaAsignacion || lote.fechaInicio)) / 60000);
+          const tiempoReal = Math.floor((Date.now() - new Date(lote.fechaAsignacion || lote.fechaInicio || lote.fecha_asignacion || lote.fecha_inicio)) / 60000);
           
           await fetch(`${API_URL}/diseno/finalizar-lote/${lote.id}`, {
             method: 'PUT',
@@ -396,7 +403,8 @@ const DisenoProduccion = () => {
     }
     
     if (disenadorSeleccionado !== 'todos') {
-      filtrados = filtrados.filter(l => l.disenadorAsignado === parseInt(disenadorSeleccionado));
+      // ✅ ADAPTADO: campo puede ser disenadorAsignado o disenador_asignado
+      filtrados = filtrados.filter(l => (l.disenadorAsignado || l.disenador_asignado) === parseInt(disenadorSeleccionado));
     }
     
     if (filtroEstado !== 'todos') {
@@ -414,9 +422,9 @@ const DisenoProduccion = () => {
     
     filtrados.sort((a, b) => {
       if (ordenarPor === 'fechaInicio') {
-        return ordenDireccion === 'desc' 
-          ? new Date(b.fechaInicio) - new Date(a.fechaInicio)
-          : new Date(a.fechaInicio) - new Date(b.fechaInicio);
+        const fa = new Date(a.fechaInicio || a.fecha_inicio || 0);
+        const fb = new Date(b.fechaInicio || b.fecha_inicio || 0);
+        return ordenDireccion === 'desc' ? fb - fa : fa - fb;
       }
       if (ordenarPor === 'progreso') {
         return ordenDireccion === 'desc' ? b.progreso - a.progreso : a.progreso - b.progreso;
@@ -450,6 +458,7 @@ const DisenoProduccion = () => {
       }
     }, 60000);
     
+    // ✅ WebSocket sin dependencias que causen bucle
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
     
@@ -478,7 +487,7 @@ const DisenoProduccion = () => {
       if (produccionIntervalRef.current) clearInterval(produccionIntervalRef.current);
       if (ws) ws.close();
     };
-  }, [refreshAllData, calcularProduccionPorHora, lotesDiseno.length, mostrarNotificacion]);
+  }, []); // ✅ CORREGIDO: array vacío para evitar bucle
 
   useEffect(() => {
     const handleScroll = () => {
@@ -758,6 +767,7 @@ const DisenoProduccion = () => {
         
         <select value={disenadorSeleccionado} onChange={(e) => setDisenadorSeleccionado(e.target.value)} className="filtro-select">
           <option value="todos">Todos los diseñadores</option>
+          {/* ✅ ADAPTADO: disenadores ahora viene de empleados */}
           {disenadores.map(d => (
             <option key={d.id} value={d.id}>{d.nombre}</option>
           ))}
@@ -821,8 +831,9 @@ const DisenoProduccion = () => {
                   <div className="lote-info">
                     <span>👤 {lote.cliente || 'Cliente'}</span>
                     <span>📦 {lote.cantidad || 0} uds</span>
-                    <span>🎨 {lote.disenadorNombre || 'No asignado'}</span>
-                    <span className={`tipo-badge ${lote.tipoAsignacion || 'publica'}`}>
+                    {/* ✅ ADAPTADO: campo puede ser disenadorNombre o disenador_nombre */}
+                    <span>🎨 {lote.disenadorNombre || lote.disenador_nombre || 'No asignado'}</span>
+                    <span className={`tipo-badge ${lote.tipoAsignacion || lote.tipo_asignacion || 'publica'}`}>
                       {lote.tipoAsignacion === 'privada' ? '🔒 Privado' : '🌐 Público'}
                     </span>
                   </div>
@@ -832,7 +843,8 @@ const DisenoProduccion = () => {
                 </div>
                 <div className="lote-footer">
                   <span className="lote-estado">{lote.estado === 'en_proceso' ? '⚡ En proceso' : lote.estado === 'completado' ? '✅ Completado' : '📋 Pendiente'}</span>
-                  {!lote.disenadorAsignado && lote.estado === 'pendiente' && (
+                  {/* ✅ ADAPTADO: campo puede ser disenadorAsignado o disenador_asignado */}
+                  {!(lote.disenadorAsignado || lote.disenador_asignado) && lote.estado === 'pendiente' && (
                     <button 
                       className="btn-asignar"
                       onClick={(e) => { 
@@ -870,9 +882,10 @@ const DisenoProduccion = () => {
                   <td>{lote.producto || '-'}</td>
                   <td>{lote.cliente || '-'}</td>
                   <td>{lote.cantidad || 0}</td>
-                  <td>{lote.disenadorNombre || '-'}</td>
+                  {/* ✅ ADAPTADO */}
+                  <td>{lote.disenadorNombre || lote.disenador_nombre || '-'}</td>
                   <td>
-                    <span className={`tipo-badge ${lote.tipoAsignacion || 'publica'}`}>
+                    <span className={`tipo-badge ${lote.tipoAsignacion || lote.tipo_asignacion || 'publica'}`}>
                       {lote.tipoAsignacion === 'privada' ? '🔒' : '🌐'}
                     </span>
                   </td>
@@ -890,7 +903,8 @@ const DisenoProduccion = () => {
                     </span>
                   </td>
                   <td>
-                    {!lote.disenadorAsignado && lote.estado === 'pendiente' && (
+                    {/* ✅ ADAPTADO */}
+                    {!(lote.disenadorAsignado || lote.disenador_asignado) && lote.estado === 'pendiente' && (
                       <button 
                         className="accion-icon"
                         onClick={(e) => { 
@@ -915,6 +929,7 @@ const DisenoProduccion = () => {
       <div className="disenadores-container">
         <h2>👥 Diseñadores</h2>
         <div className="disenadores-grid">
+          {/* ✅ ADAPTADO: disenadores ahora viene de empleados */}
           {disenadores.map(d => (
             <div key={d.id} className={`disenador-card ${d.estado || 'disponible'}`}>
               <div className="disenador-avatar" style={{ backgroundColor: d.color || '#3b82f6' }}>
@@ -978,6 +993,7 @@ const DisenoProduccion = () => {
                 className="form-select"
               >
                 <option value="">-- Selecciona un diseñador --</option>
+                {/* ✅ ADAPTADO: disenadores ahora viene de empleados */}
                 {disenadores.map(d => (
                   <option key={d.id} value={d.id}>{d.nombre} ({d.especialidad})</option>
                 ))}
@@ -1040,11 +1056,12 @@ const DisenoProduccion = () => {
               </div>
               <div className="detalle-item">
                 <label>Diseñador:</label>
-                <span>{disenoSeleccionado.disenadorNombre || 'No asignado'}</span>
+                {/* ✅ ADAPTADO */}
+                <span>{disenoSeleccionado.disenadorNombre || disenoSeleccionado.disenador_nombre || 'No asignado'}</span>
               </div>
               <div className="detalle-item">
                 <label>Tipo asignación:</label>
-                <span className={`tipo-badge ${disenoSeleccionado.tipoAsignacion || 'publica'}`}>
+                <span className={`tipo-badge ${disenoSeleccionado.tipoAsignacion || disenoSeleccionado.tipo_asignacion || 'publica'}`}>
                   {disenoSeleccionado.tipoAsignacion === 'privada' ? '🔒 Privado' : '🌐 Público'}
                 </span>
               </div>
@@ -1150,7 +1167,8 @@ const DisenoProduccion = () => {
                         <td className="codigo">{lote.codigo}</td>
                         <td>{lote.producto || '-'}</td>
                         <td>{lote.cliente || '-'}</td>
-                        <td>{lote.disenadorNombre || 'No asignado'}</td>
+                        {/* ✅ ADAPTADO */}
+                        <td>{lote.disenadorNombre || lote.disenador_nombre || 'No asignado'}</td>
                         <td>
                           <span className={`estado-badge ${lote.estado}`}>
                             {lote.estado === 'en_proceso' ? '⚡' : lote.estado === 'completado' ? '✅' : '📋'}

@@ -1,54 +1,166 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import './TrackingLote.css';
 
-const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadisticasMovimientos = null, cargandoMovimientos = false }) => {
+// ============================================
+// HOOK WEBSOCKET MEJORADO
+// ============================================
+const useTrackingWebSocket = (loteCodigo, onLoteActualizado) => {
+  const [conectado, setConectado] = useState(false);
+  const [ultimoEvento, setUltimoEvento] = useState(null);
+  const wsRef = useRef(null);
+  const reconnectTimeoutRef = useRef(null);
+  const reconnectAttempts = useRef(0);
+
+  const conectar = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    
+    console.log(`🔌 Conectando WebSocket para lote: ${loteCodigo}`);
+    const ws = new WebSocket('ws://localhost:5002');
+    wsRef.current = ws;
+    
+    ws.onopen = () => {
+      console.log('✅ WebSocket conectado');
+      setConectado(true);
+      reconnectAttempts.current = 0;
+    };
+    
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        console.log('📡 Evento recibido:', data.type, data.data);
+        setUltimoEvento({ type: data.type, timestamp: Date.now() });
+        
+        if (data.type === 'MOVIMIENTO_LOTE' && 
+            (data.data.loteCodigo === loteCodigo || data.data.loteId?.toString() === loteCodigo?.toString())) {
+          console.log('🔄 Movimiento detectado, actualizando...');
+          if (onLoteActualizado) onLoteActualizado(data.data.loteId || loteCodigo);
+        }
+        
+        if (data.type === 'LOTE_ACTUALIZADO' && data.data.lote?.codigo === loteCodigo) {
+          console.log('🔄 Lote actualizado vía WebSocket');
+          if (onLoteActualizado) onLoteActualizado(data.data.lote.id);
+        }
+      } catch (error) {
+        console.error('Error parsing message:', error);
+      }
+    };
+    
+    ws.onerror = (error) => {
+      console.error('WebSocket error:', error);
+      setConectado(false);
+    };
+    
+    ws.onclose = () => {
+      console.log('WebSocket desconectado');
+      setConectado(false);
+      const delay = Math.min(3000 * Math.pow(2, reconnectAttempts.current), 30000);
+      reconnectTimeoutRef.current = setTimeout(() => {
+        reconnectAttempts.current++;
+        conectar();
+      }, delay);
+    };
+  }, [loteCodigo, onLoteActualizado]);
+
+  useEffect(() => {
+    if (loteCodigo) conectar();
+    return () => {
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [loteCodigo, conectar]);
+
+  return { conectado, ultimoEvento };
+};
+
+// ============================================
+// COMPONENTE PRINCIPAL
+// ============================================
+const TrackingLote = ({ 
+  loteSeleccionado, 
+  areas, 
+  movimientosReales = [], 
+  estadisticasMovimientos = null, 
+  cargandoMovimientos = false,
+  onLoteActualizado 
+}) => {
   const [tiempoActual, setTiempoActual] = useState(Date.now());
   const [animacionPaso, setAnimacionPaso] = useState(null);
+  const [expandedSteps, setExpandedSteps] = useState(new Set());
+  const [movimientosLocal, setMovimientosLocal] = useState(movimientosReales);
+  const [estadisticasLocal, setEstadisticasLocal] = useState(estadisticasMovimientos);
 
+  // Actualizar cuando cambian props
+  useEffect(() => {
+    setMovimientosLocal(movimientosReales);
+    setEstadisticasLocal(estadisticasMovimientos);
+  }, [movimientosReales, estadisticasMovimientos]);
+
+  // Timer para tiempo actual
   useEffect(() => {
     const interval = setInterval(() => setTiempoActual(Date.now()), 1000);
     return () => clearInterval(interval);
   }, []);
 
+  // WebSocket
+  const handleLoteActualizado = useCallback((id) => {
+    if (onLoteActualizado && loteSeleccionado) {
+      onLoteActualizado(loteSeleccionado.id);
+    }
+  }, [loteSeleccionado, onLoteActualizado]);
+
+  const { conectado, ultimoEvento } = useTrackingWebSocket(
+    loteSeleccionado?.codigo, 
+    handleLoteActualizado
+  );
+
+  // Procesar historial con tiempos
   const historialConTiempos = useMemo(() => {
-    if (!movimientosReales || movimientosReales.length === 0) return [];
+    if (!movimientosLocal || movimientosLocal.length === 0) return [];
     
-    const movimientosOrdenados = [...movimientosReales].sort((a, b) => new Date(a.fechaHora) - new Date(b.fechaHora));
+    const movimientosOrdenados = [...movimientosLocal].sort(
+      (a, b) => new Date(a.fechaHora || a.fecha_hora) - new Date(b.fechaHora || b.fecha_hora)
+    );
     
     return movimientosOrdenados.map((mov, index) => {
-      const fechaMov = new Date(mov.fechaHora);
-      const esReingreso = mov.esReingreso === 1 || mov.esReingreso === true;
+      const fechaMov = new Date(mov.fechaHora || mov.fecha_hora);
+      const esReingreso = mov.esReingreso === 1 || mov.esReingreso === true || mov.es_reingreso === 1;
       const esActual = index === movimientosOrdenados.length - 1;
       
-      let tiempoEnArea = mov.tiempoEnArea;
+      let tiempoEnArea = mov.tiempoEnArea || mov.tiempo_en_area;
       if (!tiempoEnArea && index < movimientosOrdenados.length - 1) {
-        const siguienteFecha = new Date(movimientosOrdenados[index + 1].fechaHora);
+        const siguienteFecha = new Date(movimientosOrdenados[index + 1].fechaHora || movimientosOrdenados[index + 1].fecha_hora);
         tiempoEnArea = Math.floor((siguienteFecha - fechaMov) / 1000 / 60);
       }
-      if (esActual && loteSeleccionado?.areaActual === mov.areaDestino) {
+      if (esActual && loteSeleccionado?.area_actual === mov.areaDestino) {
         tiempoEnArea = Math.floor((tiempoActual - fechaMov) / 1000 / 60);
       }
       
       return {
-        area: mov.areaDestino,
-        origen: mov.areaOrigen,
+        area: mov.areaDestino || mov.area_destino,
+        origen: mov.areaOrigen || mov.area_origen,
         fecha: mov.fechaFormateada || fechaMov.toLocaleString(),
         fechaRaw: fechaMov,
         timestamp: fechaMov.getTime(),
         operador: mov.operador || 'Sistema',
         reingreso: esReingreso,
         actual: esActual,
-        numeroPaso: movimientosOrdenados.filter(m => m.areaDestino === mov.areaDestino && m.esReingreso === 1).length,
+        numeroPaso: movimientosOrdenados.filter(m => 
+          (m.areaDestino || m.area_destino) === (mov.areaDestino || mov.area_destino) && 
+          ((m.esReingreso === 1 || m.es_reingreso === 1))
+        ).length,
         tiempoEnArea: tiempoEnArea,
-        observaciones: mov.observaciones || (mov.origen ? `Movimiento de ${mov.areaOrigen} a ${mov.areaDestino}` : `Ingreso a ${mov.areaDestino}`)
+        observaciones: mov.observaciones || 
+          (mov.origen ? `Movimiento de ${mov.areaOrigen || mov.area_origen} a ${mov.areaDestino || mov.area_destino}` : `Ingreso a ${mov.areaDestino || mov.area_destino}`)
       };
     });
-  }, [movimientosReales, tiempoActual, loteSeleccionado]);
+  }, [movimientosLocal, tiempoActual, loteSeleccionado]);
 
   const historialOrdenado = useMemo(() => {
     if (historialConTiempos.length > 0) return historialConTiempos;
     if (!loteSeleccionado?.historial || loteSeleccionado.historial.length === 0) return [];
-    return [...loteSeleccionado.historial].sort((a, b) => (a.timestamp || new Date(a.fecha).getTime()) - (b.timestamp || new Date(b.fecha).getTime()));
+    return [...loteSeleccionado.historial].sort(
+      (a, b) => (a.timestamp || new Date(a.fecha).getTime()) - (b.timestamp || new Date(b.fecha).getTime())
+    );
   }, [historialConTiempos, loteSeleccionado?.historial]);
 
   const movimientoActual = useMemo(() => {
@@ -67,11 +179,13 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
     return `${horas}h ${minutos}m`;
   }, [movimientoActual, tiempoActual]);
 
+  // Áreas permitidas
   const areasFiltradas = useMemo(() => {
-    const areasPermitidas = ['Recepción', 'RH', 'Diseño', 'Plotter', 'Sublimado', 'Colorimetría', 'Preparación', 'Calidad', 'Incompleto'];
+    const areasPermitidas = ['Recepción', 'RH', 'Diseño', 'Plotter', 'Sublimado', 'Colorimetría', 'Preparación', 'Calidad', 'Incompleto', 'Almacén'];
     return areas?.filter(area => areasPermitidas.includes(area.nombre)) || [];
   }, [areas]);
 
+  // Estados correctos de áreas
   const areasConEstado = useMemo(() => {
     if (!areasFiltradas || !loteSeleccionado) return [];
     
@@ -96,8 +210,10 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
         if (movimiento.reingreso) {
           areaData.estado = 'reingreso';
           areaData.numeroReingreso = (areaData.numeroReingreso || 0) + 1;
-        } else if (areaData.estado !== 'active') {
-          areaData.estado = 'completed';
+        } else {
+          if (areaNombre !== loteSeleccionado.area_actual) {
+            areaData.estado = 'completed';
+          }
         }
         areaData.paso = movimiento;
         areaData.fecha = movimiento.fecha;
@@ -106,41 +222,53 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
       }
     });
     
-    const areaActualNombre = loteSeleccionado.areaActual;
+    const areaActualNombre = loteSeleccionado.area_actual;
     const areaActualData = areaMap.get(areaActualNombre);
-    if (areaActualData) areaActualData.estado = 'active';
+    if (areaActualData) {
+      areaActualData.estado = 'active';
+    }
     
     return areasFiltradas.map(area => areaMap.get(area.nombre));
   }, [areasFiltradas, loteSeleccionado, historialOrdenado]);
 
+  // Estadísticas
   const estadisticas = useMemo(() => {
-    if (estadisticasMovimientos) {
-      const areasCompletadas = areasConEstado.filter(a => a.estado === 'completed' || a.estado === 'active').length;
+    if (estadisticasLocal) {
+      const areasCompletadas = areasConEstado.filter(a => a.estado === 'completed').length;
       return {
         areasCompletadas,
-        totalMovimientos: estadisticasMovimientos.totalMovimientos || 0,
-        reingresos: estadisticasMovimientos.totalReingresos || 0,
-        tiempoTotal: estadisticasMovimientos.tiempoPromedio ? estadisticasMovimientos.tiempoPromedio * estadisticasMovimientos.totalMovimientos : 0,
+        totalMovimientos: estadisticasLocal.totalMovimientos || 0,
+        reingresos: estadisticasLocal.totalReingresos || 0,
+        tiempoTotal: estadisticasLocal.tiempoTotal || 0,
         progresoReal: Math.min(100, Math.floor((areasCompletadas / (areasFiltradas?.length || 1)) * 100))
       };
     }
-    const areasCompletadas = areasConEstado.filter(a => a.estado === 'completed' || a.estado === 'active').length;
+    const areasCompletadas = areasConEstado.filter(a => a.estado === 'completed').length;
     const reingresos = historialOrdenado.filter(h => h.reingreso === true).length;
     const tiempoTotal = historialOrdenado.reduce((total, h) => total + (h.tiempoEnArea || 0), 0);
     return {
       areasCompletadas,
       totalMovimientos: historialOrdenado.length,
       reingresos,
-      tiempoTotal,
+      tiempoTotal: Math.floor(tiempoTotal / 60),
       progresoReal: Math.min(100, Math.floor((areasCompletadas / (areasFiltradas?.length || 1)) * 100))
     };
-  }, [historialOrdenado, areasFiltradas, areasConEstado, estadisticasMovimientos]);
+  }, [historialOrdenado, areasFiltradas, areasConEstado, estadisticasLocal]);
 
   const progresoGeneral = useMemo(() => {
     if (!loteSeleccionado || !areasFiltradas) return 0;
-    const areasCompletadas = areasConEstado.filter(a => a.estado === 'completed' || a.estado === 'active').length;
+    const areasCompletadas = areasConEstado.filter(a => a.estado === 'completed').length;
     return Math.min(100, Math.round((areasCompletadas / (areasFiltradas?.length || 1)) * 100));
   }, [areasFiltradas, areasConEstado, loteSeleccionado]);
+
+  const toggleStepExpand = useCallback((stepId) => {
+    setExpandedSteps(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(stepId)) newSet.delete(stepId);
+      else newSet.add(stepId);
+      return newSet;
+    });
+  }, []);
 
   const formatearFecha = (fechaStr) => {
     if (!fechaStr) return 'Fecha no disponible';
@@ -154,14 +282,15 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
 
   const formatearTiempoExacto = (minutos) => {
     if (!minutos && minutos !== 0) return '--';
-    if (minutos < 1) return 'Menos de 1 minuto';
-    if (minutos < 60) return `${minutos} minuto${minutos !== 1 ? 's' : ''}`;
+    if (minutos < 1) return '< 1 min';
+    if (minutos < 60) return `${minutos} min`;
     const horas = Math.floor(minutos / 60);
     const mins = minutos % 60;
-    if (mins === 0) return `${horas} hora${horas !== 1 ? 's' : ''}`;
+    if (mins === 0) return `${horas} h`;
     return `${horas}h ${mins}m`;
   };
 
+  // Estado vacío
   if (!loteSeleccionado) {
     return (
       <div className="tracking-premium-empty">
@@ -182,231 +311,241 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
     );
   }
 
-  const areaActualInfo = areasFiltradas?.find(a => a.nombre === loteSeleccionado.areaActual);
+  const areaActualInfo = areasFiltradas?.find(a => a.nombre === loteSeleccionado.area_actual);
+
+  const getEstadoColor = (estado) => {
+    switch(estado) {
+      case 'active': return areaActualInfo?.color || '#6366f1';
+      case 'completed': return '#10b981';
+      case 'reingreso': return '#f59e0b';
+      default: return '#475569';
+    }
+  };
+
+  const getEstadoIcono = (estado) => {
+    switch(estado) {
+      case 'active': return '●';
+      case 'completed': return '✓';
+      case 'reingreso': return '↺';
+      default: return '○';
+    }
+  };
+
+  const getEstadoTexto = (estado) => {
+    switch(estado) {
+      case 'completed': return 'Completado';
+      case 'active': return 'En proceso';
+      case 'reingreso': return 'Reingreso';
+      default: return 'Pendiente';
+    }
+  };
 
   return (
     <div className="tracking-premium-ultra">
-      <div className="tracking-premium-header">
-        <div className="lote-info-premium-card">
-          <div className="lote-badge-premium-3d" style={{ background: `linear-gradient(135deg, ${areaActualInfo?.color || '#6366f1'}, ${areaActualInfo?.color || '#6366f1'}cc)` }}>
-            <div className="badge-glow-3d"></div>
-            <span className="lote-icon-premium">📦</span>
-            <div className="lote-text-premium">
-              <span className="lote-id-premium">{loteSeleccionado.id}</span>
-              <span className="lote-codigo-premium">{loteSeleccionado.codigo?.slice(0, 25)}</span>
+      {/* Header con información del lote */}
+      <div className="tracking-header">
+        <div className="tracking-header-left">
+          <div className="lote-badge" style={{ background: `linear-gradient(135deg, ${areaActualInfo?.color || '#6366f1'}, ${areaActualInfo?.color || '#6366f1'}cc)` }}>
+            <span className="lote-icon">📦</span>
+            <div className="lote-info">
+              <span className="lote-id">#{loteSeleccionado.id}</span>
+              <span className="lote-codigo">{loteSeleccionado.codigo}</span>
             </div>
           </div>
-          <div className="producto-info-premium">
-            <span className="producto-nombre-premium">{loteSeleccionado.producto || 'Producto'}</span>
-            <span className="producto-cliente-premium">
-              <span className="cliente-icon">👥</span>
-              {loteSeleccionado.cliente || 'Cliente'}
-            </span>
+          <div className="producto-info">
+            <span className="producto-nombre">{loteSeleccionado.producto || 'Producto'}</span>
+            <span className="producto-cliente">👥 {loteSeleccionado.cliente || 'Cliente'}</span>
           </div>
         </div>
         
-        <div className="area-actual-premium-card">
-          <div className="area-actual-glow" style={{ background: areaActualInfo?.color }}></div>
-          <div className="area-actual-content">
+        <div className="tracking-header-right">
+          <div className="area-actual-card">
             <div className="area-actual-icon" style={{ background: areaActualInfo?.color }}>
               <span>{areaActualInfo?.icono || '📍'}</span>
-              <div className="icon-pulse"></div>
             </div>
-            <div className="area-actual-details">
+            <div className="area-actual-info">
               <span className="area-actual-label">UBICACIÓN ACTUAL</span>
               <span className="area-actual-name" style={{ color: areaActualInfo?.color }}>
-                {loteSeleccionado.areaActual || 'No asignada'}
+                {loteSeleccionado.area_actual || 'No asignada'}
               </span>
               {tiempoEnAreaActual && (
-                <div className="area-actual-tiempo">
-                  <span className="tiempo-icon">⏱️</span>
-                  <span className="tiempo-valor">{tiempoEnAreaActual}</span>
-                  <span className="tiempo-label">en esta área</span>
-                </div>
+                <span className="area-actual-tiempo">
+                  ⏱️ {tiempoEnAreaActual}
+                </span>
               )}
             </div>
           </div>
-          <div className="area-actual-ripple"></div>
+          
+          {/* Indicador WebSocket */}
+          <div className={`ws-indicator ${conectado ? 'connected' : 'disconnected'}`}>
+            <div className="ws-dot"></div>
+            <span>{conectado ? 'Tiempo real' : 'Reconectando...'}</span>
+          </div>
         </div>
       </div>
 
-      <div className="progreso-premium-3d">
-        <div className="progreso-header-premium">
-          <div className="progreso-titulo-premium">
-            <span className="titulo-icon">📊</span>
-            <span>Progreso de Producción</span>
-          </div>
-          <div className="progreso-valor-premium">
-            <span className="valor-numero">{progresoGeneral}%</span>
-            <div className="valor-barra">
-              <div className="barra-progreso" style={{ width: `${progresoGeneral}%`, background: areaActualInfo?.color }}></div>
-            </div>
-          </div>
+      {/* Barra de progreso */}
+      <div className="progreso-container">
+        <div className="progreso-header">
+          <span className="progreso-titulo">📊 Progreso de producción</span>
+          <span className="progreso-porcentaje">{progresoGeneral}%</span>
         </div>
-        <div className="progreso-barra-3d-container">
-          <div className="progreso-barra-fondo"></div>
-          <div className="progreso-barra-llenado" style={{ width: `${loteSeleccionado.progreso || 0}%`, background: `linear-gradient(90deg, ${areaActualInfo?.color || '#6366f1'}, ${areaActualInfo?.color || '#6366f1'}dd, ${areaActualInfo?.color || '#6366f1'})` }}>
-            <div className="barra-shimmer-effect"></div>
-          </div>
+        <div className="progreso-bar-wrapper">
+          <div className="progreso-bar-bg"></div>
+          <div className="progreso-bar-fill" style={{ width: `${progresoGeneral}%`, background: areaActualInfo?.color }}></div>
           <div className="progreso-marcadores">
-            <div className="marcador" style={{ left: '0%' }}><span>Inicio</span></div>
-            <div className="marcador" style={{ left: '25%' }}><span>Diseño</span></div>
-            <div className="marcador" style={{ left: '50%' }}><span>Producción</span></div>
-            <div className="marcador" style={{ left: '75%' }}><span>Calidad</span></div>
-            <div className="marcador" style={{ left: '100%' }}><span>Completado</span></div>
+            {['Inicio', 'Diseño', 'Producción', 'Calidad', 'Completado'].map((label, i) => (
+              <div key={label} className="progreso-marcador" style={{ left: `${i * 25}%` }}>
+                <span>{label}</span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <div className="timeline-premium-3d">
-        <div className="timeline-header-premium">
+      {/* Línea de tiempo - Versión mejorada */}
+      <div className="timeline-container">
+        <div className="timeline-header">
           <div className="timeline-title">
-            <span className="title-icon">⏳</span>
+            <span>⏳</span>
             <h3>Línea de tiempo del proceso</h3>
           </div>
           <div className="timeline-stats">
-            <div className="stat-badge">
+            <div className="timeline-stat">
               <span className="stat-value">{estadisticas.totalMovimientos}</span>
               <span className="stat-label">movimientos</span>
             </div>
-            <div className="stat-badge">
+            <div className="timeline-stat">
               <span className="stat-value">{estadisticas.reingresos}</span>
               <span className="stat-label">reingresos</span>
             </div>
           </div>
         </div>
 
-        <div className="timeline-track-premium-3d">
-          {areasConEstado.map((area, index) => {
+        <div className="timeline-track">
+          {areasConEstado.map((area, idx) => {
             const estado = area.estado;
-            const esUltimo = index === areasConEstado.length - 1;
-            const areaOriginal = areasFiltradas?.find(a => a.nombre === area.nombre);
-            
-            let estadoIcono = '', estadoColor = '', animacion = '';
-            if (estado === 'active') { estadoIcono = '●'; estadoColor = areaOriginal?.color || '#3b82f6'; animacion = 'pulse-glow'; }
-            else if (estado === 'completed') { estadoIcono = '✓'; estadoColor = '#10b981'; }
-            else if (estado === 'reingreso') { estadoIcono = '↺'; estadoColor = '#f59e0b'; animacion = 'rotate'; }
-            else { estadoIcono = '○'; estadoColor = '#475569'; }
+            const esUltimo = idx === areasConEstado.length - 1;
+            const areaColor = areasFiltradas?.find(a => a.nombre === area.nombre)?.color || '#6366f1';
+            const isExpanded = expandedSteps.has(area.id || area.nombre);
+            const tieneDetalle = area.paso || estado === 'active';
             
             return (
-              <div key={area.id || area.nombre} className={`timeline-step-premium-3d ${estado} ${animacion}`} style={{ '--step-color': areaOriginal?.color || '#6366f1' }} onMouseEnter={() => setAnimacionPaso(area.id)} onMouseLeave={() => setAnimacionPaso(null)}>
-                <div className="step-marker-premium-3d">
-                  <div className="marker-outer-ring" style={{ borderColor: estadoColor }}>
-                    <div className="marker-inner" style={{ background: estadoColor }}>
-                      <span className="marker-icon">{estadoIcono}</span>
+              <div 
+                key={area.id || area.nombre} 
+                className={`timeline-step ${estado}`}
+                style={{ '--step-color': areaColor }}
+              >
+                <div className="timeline-marker">
+                  <div className="marker-ring" style={{ borderColor: getEstadoColor(estado) }}>
+                    <div className="marker-dot" style={{ background: getEstadoColor(estado) }}>
+                      <span>{getEstadoIcono(estado)}</span>
                     </div>
                   </div>
-                  {estado === 'active' && <div className="marker-wave" style={{ background: areaOriginal?.color }}></div>}
+                  {estado === 'active' && <div className="marker-pulse" style={{ background: areaColor }}></div>}
+                  {!esUltimo && <div className={`marker-line ${estado === 'completed' ? 'completed' : ''}`}></div>}
                 </div>
                 
-                <div className={`step-content-premium-3d ${animacionPaso === area.id ? 'hovered' : ''}`}>
-                  <div className="step-header-premium">
-                    <div className="step-area-premium">
-                      <span className="area-icon">{areaOriginal?.icono || '📍'}</span>
-                      <span className="area-name" style={{ color: estado === 'active' ? areaOriginal?.color : undefined }}>
+                <div className={`timeline-content ${tieneDetalle ? 'has-detail' : ''}`}>
+                  <div className="timeline-content-header">
+                    <div className="step-area">
+                      <span className="area-icon">{area.icono || '📍'}</span>
+                      <span className="area-name" style={{ color: estado === 'active' ? areaColor : undefined }}>
                         {area.nombre}
                       </span>
-                      {estado === 'active' && (
-                        <div className="active-badge-premium">
-                          <div className="badge-dot"></div>
-                          <span>EN PROCESO</span>
-                        </div>
-                      )}
                       {estado === 'reingreso' && area.numeroReingreso > 0 && (
-                        <div className="reingreso-badge-premium">
-                          <span>↺</span>
-                          <span>Reingreso #{area.numeroReingreso}</span>
-                        </div>
+                        <span className="reingreso-badge">↺ Reingreso #{area.numeroReingreso}</span>
                       )}
                     </div>
-                    <div className="step-estado-badge-premium" style={{ background: estado === 'completed' ? '#10b98120' : estado === 'active' ? `${areaOriginal?.color}20` : '#33415520', color: estado === 'completed' ? '#10b981' : estado === 'active' ? areaOriginal?.color : '#94a3b8' }}>
-                      {estado === 'completed' && '✓ Completado'}
-                      {estado === 'active' && '● En proceso'}
-                      {estado === 'reingreso' && '↺ Reingreso'}
-                      {estado === 'pending' && '○ Pendiente'}
+                    <div className={`step-status ${estado}`} style={{ background: `${getEstadoColor(estado)}20`, color: getEstadoColor(estado) }}>
+                      {getEstadoTexto(estado)}
                     </div>
                   </div>
                   
-                  {area.paso && (
-                    <div className="step-details-premium">
-                      <div className="detail-time">
-                        <span className="time-icon">🕐</span>
-                        <span className="time-text">{formatearFecha(area.fecha)}</span>
-                      </div>
-                      {area.operador && (
-                        <div className="detail-operator">
-                          <span className="operator-icon">👤</span>
-                          <span className="operator-text">{area.operador}</span>
-                        </div>
+                  {tieneDetalle && (
+                    <div className={`timeline-details ${isExpanded ? 'expanded' : ''}`}>
+                      {area.paso && (
+                        <>
+                          <div className="detail-row">
+                            <span className="detail-icon">🕐</span>
+                            <span className="detail-text">{formatearFecha(area.fecha)}</span>
+                          </div>
+                          {area.operador && (
+                            <div className="detail-row">
+                              <span className="detail-icon">👤</span>
+                              <span className="detail-text">{area.operador}</span>
+                            </div>
+                          )}
+                          {area.tiempoEnArea && (
+                            <div className="detail-row">
+                              <span className="detail-icon">⏱️</span>
+                              <span className="detail-text">Estuvo {formatearTiempoExacto(area.tiempoEnArea)}</span>
+                            </div>
+                          )}
+                          {area.paso.observaciones && (
+                            <div className="detail-observacion">
+                              💬 {area.paso.observaciones}
+                            </div>
+                          )}
+                        </>
                       )}
-                      {area.tiempoEnArea && (
-                        <div className="detail-tiempo">
-                          <span className="tiempo-icon">⏱️</span>
-                          <span className="tiempo-text">Estuvo {formatearTiempoExacto(area.tiempoEnArea)}</span>
+                      {estado === 'active' && tiempoEnAreaActual && (
+                        <div className="tiempo-actual">
+                          <div className="tiempo-actual-label">Tiempo en área</div>
+                          <div className="tiempo-actual-valor">{tiempoEnAreaActual}</div>
+                          <div className="tiempo-actual-bar">
+                            <div className="tiempo-actual-progress" style={{ width: `${Math.min(100, (parseInt(tiempoEnAreaActual) / 120) * 100)}%` }}></div>
+                          </div>
                         </div>
                       )}
                     </div>
                   )}
                   
-                  {estado === 'active' && tiempoEnAreaActual && (
-                    <div className="step-tiempo-premium">
-                      <div className="tiempo-icon-mini">⏱️</div>
-                      <div className="tiempo-texto">
-                        <span>Tiempo en área</span>
-                        <strong>{tiempoEnAreaActual}</strong>
-                      </div>
-                      <div className="tiempo-progress">
-                        <div className="tiempo-progress-bar" style={{ width: `${Math.min(100, (parseInt(tiempoEnAreaActual) / 120) * 100)}%` }}></div>
-                      </div>
-                    </div>
+                  {tieneDetalle && (
+                    <button 
+                      className="expand-btn"
+                      onClick={() => toggleStepExpand(area.id || area.nombre)}
+                    >
+                      {isExpanded ? '▲' : '▼'}
+                    </button>
                   )}
                 </div>
-                
-                {!esUltimo && (
-                  <div className={`step-connector-premium-3d ${estado === 'completed' ? 'completed' : ''}`}>
-                    <div className="connector-line"></div>
-                    <div className="connector-glow"></div>
-                  </div>
-                )}
               </div>
             );
           })}
         </div>
       </div>
 
-      <div className="historial-premium-ultra">
-        <div className="historial-header-premium">
+      {/* Historial de movimientos */}
+      <div className="historial-container">
+        <div className="historial-header">
           <div className="historial-title">
-            <span className="title-icon">📜</span>
+            <span>📜</span>
             <h4>Historial de movimientos</h4>
           </div>
           <div className="historial-stats">
-            <div className="stat">
+            <div className="historial-stat">
               <span className="stat-value">{estadisticas.totalMovimientos}</span>
               <span className="stat-label">movimientos</span>
             </div>
-            <div className="stat">
+            <div className="historial-stat">
               <span className="stat-value">{estadisticas.areasCompletadas}</span>
-              <span className="stat-label">áreas visitadas</span>
-            </div>
-            <div className="stat">
-              <span className="stat-value">{estadisticas.reingresos}</span>
-              <span className="stat-label">reingresos</span>
+              <span className="stat-label">áreas</span>
             </div>
           </div>
         </div>
         
-        <div className="historial-lista-premium-ultra">
+        <div className="historial-lista">
           {cargandoMovimientos ? (
-            <div className="empty-historial-premium">
+            <div className="historial-loading">
               <div className="loading-spinner"></div>
               <p>Cargando movimientos...</p>
             </div>
           ) : historialOrdenado.length === 0 ? (
-            <div className="empty-historial-premium">
-              <div className="empty-animation-premium">
-                <span>🚀</span><span>✨</span><span>⚡</span>
-              </div>
+            <div className="historial-empty">
+              <span>🚀</span>
+              <span>✨</span>
+              <span>⚡</span>
               <p>No hay movimientos registrados</p>
               <small>Escanea el lote para iniciar su trazabilidad</small>
             </div>
@@ -416,77 +555,64 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
               const esUltimo = idx === historialOrdenado.length - 1;
               const esReingreso = movimiento.reingreso === true;
               const esActual = idx === historialOrdenado.length - 1;
-              const tiempoEnEstaArea = movimiento.tiempoEnArea;
               
               return (
-                <div key={`${movimiento.area}_${movimiento.timestamp || idx}`} className={`historial-item-premium-ultra ${esActual ? 'actual' : ''} ${esReingreso ? 'reingreso' : ''}`}>
-                  <div className="item-timeline-premium">
-                    <div className="timeline-dot-premium" style={{ background: areaInfo?.color || '#6366f1' }}>
-                      <div className="dot-pulse"></div>
-                    </div>
-                    {!esUltimo && <div className="timeline-line-premium"></div>}
+                <div 
+                  key={`${movimiento.area}_${movimiento.timestamp || idx}`} 
+                  className={`historial-item ${esActual ? 'actual' : ''} ${esReingreso ? 'reingreso' : ''}`}
+                >
+                  <div className="historial-timeline">
+                    <div className="historial-dot" style={{ background: areaInfo?.color || '#6366f1' }}></div>
+                    {!esUltimo && <div className="historial-line"></div>}
                   </div>
-                  
-                  <div className="item-icon-premium" style={{ background: `${areaInfo?.color || '#6366f1'}20`, color: areaInfo?.color || '#6366f1' }}>
+                  <div className="historial-icon" style={{ background: `${areaInfo?.color || '#6366f1'}20`, color: areaInfo?.color || '#6366f1' }}>
                     {esReingreso ? '↺' : '→'}
                   </div>
-                  
-                  <div className="item-content-premium">
-                    <div className="item-header-premium">
-                      <div className="item-area-premium">
-                        <span className="area-icon-mini">{areaInfo?.icono || '📍'}</span>
-                        <span className="area-name-premium" style={{ color: areaInfo?.color || '#6366f1' }}>
+                  <div className="historial-content">
+                    <div className="historial-content-header">
+                      <div className="historial-area">
+                        <span className="area-icon">{areaInfo?.icono || '📍'}</span>
+                        <span className="area-name" style={{ color: areaInfo?.color || '#6366f1' }}>
                           {movimiento.area}
                         </span>
                         {esReingreso && (
-                          <span className="reingreso-tag-premium">
-                            <span>↺</span> Reingreso #{movimiento.numeroPaso || 1}
-                          </span>
+                          <span className="reingreso-tag">↺ Reingreso</span>
                         )}
                         {esActual && (
-                          <span className="actual-tag-premium">
-                            <span>●</span> ACTUAL
-                          </span>
+                          <span className="actual-tag">● ACTUAL</span>
                         )}
                       </div>
-                      <div className="item-time-premium">
-                        <span className="time-icon">🕐</span>
+                      <div className="historial-fecha">
+                        <span>🕐</span>
                         <span>{formatearFecha(movimiento.fecha)}</span>
                       </div>
                     </div>
-                    
-                    <div className="item-footer-premium">
-                      <div className="item-operator-premium">
-                        <span className="operator-icon">👤</span>
+                    <div className="historial-footer">
+                      <div className="historial-operador">
+                        <span>👤</span>
                         <span>{movimiento.operador || 'Sistema'}</span>
                       </div>
-                      {tiempoEnEstaArea && (
-                        <div className="item-tiempo-premium">
-                          <span className="tiempo-icon">⏱️</span>
-                          <span>Estuvo {formatearTiempoExacto(tiempoEnEstaArea)}</span>
+                      {movimiento.tiempoEnArea && (
+                        <div className="historial-tiempo">
+                          <span>⏱️</span>
+                          <span>Estuvo {formatearTiempoExacto(movimiento.tiempoEnArea)}</span>
                         </div>
                       )}
                     </div>
-                    
                     {movimiento.origen && movimiento.origen !== movimiento.area && (
-                      <div className="item-movimiento-premium">
-                        <span className="movimiento-origen">{movimiento.origen}</span>
-                        <span className="movimiento-arrow">→</span>
-                        <span className="movimiento-destino" style={{ color: areaInfo?.color }}>{movimiento.area}</span>
+                      <div className="historial-movimiento">
+                        <span className="origen">{movimiento.origen}</span>
+                        <span className="arrow">→</span>
+                        <span className="destino" style={{ color: areaInfo?.color }}>{movimiento.area}</span>
                       </div>
                     )}
-                    
                     {movimiento.observaciones && (
-                      <div className="item-observaciones-premium">
-                        <span className="observaciones-icon">💬</span>
-                        <span className="observaciones-text">{movimiento.observaciones}</span>
+                      <div className="historial-observaciones">
+                        💬 {movimiento.observaciones}
                       </div>
                     )}
                   </div>
-                  
-                  {esActual && (
-                    <div className="item-glow-premium" style={{ background: areaInfo?.color || '#6366f1' }}></div>
-                  )}
+                  {esActual && <div className="historial-glow" style={{ background: areaInfo?.color || '#6366f1' }}></div>}
                 </div>
               );
             })
@@ -494,62 +620,42 @@ const TrackingLote = ({ loteSeleccionado, areas, movimientosReales = [], estadis
         </div>
       </div>
 
-      <div className="stats-premium-grid">
-        <div className="stat-premium-card" style={{ '--card-color': '#10b981' }}>
-          <div className="card-icon-container">
-            <span className="card-icon">✓</span>
-            <div className="card-icon-bg"></div>
+      {/* Tarjetas de estadísticas */}
+      <div className="stats-grid">
+        <div className="stat-card" style={{ '--card-color': '#10b981' }}>
+          <div className="stat-icon">✓</div>
+          <div className="stat-info">
+            <span className="stat-value">{estadisticas.areasCompletadas}</span>
+            <span className="stat-label">Áreas completadas</span>
           </div>
-          <div className="card-info">
-            <span className="card-value">{estadisticas.areasCompletadas}</span>
-            <span className="card-label">Áreas completadas</span>
-          </div>
-          <div className="card-progress-bar">
-            <div className="card-progress-fill" style={{ width: `${(estadisticas.areasCompletadas / (areasFiltradas?.length || 1)) * 100}%` }}></div>
+          <div className="stat-progress">
+            <div className="stat-progress-fill" style={{ width: `${(estadisticas.areasCompletadas / (areasFiltradas?.length || 1)) * 100}%` }}></div>
           </div>
         </div>
-        
-        <div className="stat-premium-card" style={{ '--card-color': '#6366f1' }}>
-          <div className="card-icon-container">
-            <span className="card-icon">🔄</span>
-            <div className="card-icon-bg"></div>
-          </div>
-          <div className="card-info">
-            <span className="card-value">{estadisticas.totalMovimientos}</span>
-            <span className="card-label">Movimientos totales</span>
+        <div className="stat-card" style={{ '--card-color': '#6366f1' }}>
+          <div className="stat-icon">🔄</div>
+          <div className="stat-info">
+            <span className="stat-value">{estadisticas.totalMovimientos}</span>
+            <span className="stat-label">Movimientos totales</span>
           </div>
         </div>
-        
-        <div className="stat-premium-card" style={{ '--card-color': '#f59e0b' }}>
-          <div className="card-icon-container">
-            <span className="card-icon">↺</span>
-            <div className="card-icon-bg"></div>
-          </div>
-          <div className="card-info">
-            <span className="card-value">{estadisticas.reingresos}</span>
-            <span className="card-label">Reingresos</span>
+        <div className="stat-card" style={{ '--card-color': '#f59e0b' }}>
+          <div className="stat-icon">↺</div>
+          <div className="stat-info">
+            <span className="stat-value">{estadisticas.reingresos}</span>
+            <span className="stat-label">Reingresos</span>
           </div>
         </div>
-        
-        <div className="stat-premium-card" style={{ '--card-color': '#3b82f6' }}>
-          <div className="card-icon-container">
-            <span className="card-icon">⏱️</span>
-            <div className="card-icon-bg"></div>
+        <div className="stat-card" style={{ '--card-color': '#3b82f6' }}>
+          <div className="stat-icon">⏱️</div>
+          <div className="stat-info">
+            <span className="stat-value">{estadisticas.tiempoTotal}</span>
+            <span className="stat-label">Minutos totales</span>
           </div>
-          <div className="card-info">
-            <span className="card-value">{estadisticas.tiempoTotal}</span>
-            <span className="card-label">Minutos totales</span>
-          </div>
-          <div className="card-eta-premium">
-            <span>promedio: {Math.floor(estadisticas.tiempoTotal / Math.max(1, estadisticas.totalMovimientos))} min/mov</span>
+          <div className="stat-eta">
+            ~{Math.floor(estadisticas.tiempoTotal / Math.max(1, estadisticas.totalMovimientos))} min/mov
           </div>
         </div>
-      </div>
-
-      <div className="realtime-premium-indicator">
-        <div className="realtime-dot-premium"></div>
-        <span className="realtime-text">Actualizando en tiempo real</span>
-        <div className="realtime-wave"></div>
       </div>
     </div>
   );

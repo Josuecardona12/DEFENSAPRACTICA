@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagrama de Flujo Completo - TEGRA Production System</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #080c14; color: #e6edf3; font-family: 'Segoe UI', Tahoma, sans-serif; 
+            padding: 30px; min-height: 100vh; 
+        }
+        h1 { text-align: center; color: #58a6ff; margin-bottom: 8px; font-size: 32px; letter-spacing: 2px; }
+        .subtitle { text-align: center; color: #8b949e; margin-bottom: 40px; font-size: 14px; letter-spacing: 1px; }
+        
+        .diagram { 
+            display: flex; flex-direction: column; align-items: center; gap: 0; 
+            max-width: 1300px; margin: 0 auto; 
+        }
+        
+        .box {
+            border-radius: 18px; padding: 22px 40px; text-align: center; min-width: 300px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.5); transition: transform 0.2s, box-shadow 0.2s;
+            position: relative;
+        }
+        .box:hover { transform: translateY(-4px); box-shadow: 0 12px 40px rgba(0,0,0,0.7); z-index: 10; }
+        .box .icon { font-size: 34px; margin-bottom: 6px; }
+        .box .title { font-size: 19px; font-weight: 700; margin-bottom: 8px; }
+        .box .desc { font-size: 12px; color: #b0b8c1; line-height: 1.6; }
+        .box .highlight { color: #f0c040; font-weight: 600; }
+        
+        .start-box { background: linear-gradient(145deg, #0d3320, #071a10); border: 3px solid #3fb950; }
+        .end-box { background: linear-gradient(145deg, #1a0a0a, #0d0505); border: 3px solid #f85149; }
+        .recepcion-box { background: linear-gradient(145deg, #0d2847, #061830); border: 3px solid #58a6ff; }
+        .design-box { background: linear-gradient(145deg, #2d1040, #1a0a28); border: 3px solid #bc8cff; }
+        .sublimado-box { background: linear-gradient(145deg, #0d2d3d, #061a25); border: 3px solid #39d2c0; }
+        .plotter-box { background: linear-gradient(145deg, #0d3340, #061f28); border: 3px solid #39d353; }
+        .quality-box { background: linear-gradient(145deg, #1a3d0d, #0f2807); border: 3px solid #3fb950; }
+        .rh-box { background: linear-gradient(145deg, #3d1400, #260c00); border: 3px solid #f0883e); }
+        .decision-box { 
+            background: linear-gradient(145deg, #3d2e00, #261c00); border: 3px solid #d29922; 
+            border-radius: 60px; min-width: 350px;
+        }
+        .storage-box { background: linear-gradient(145deg, #0d3d3d, #062525); border: 3px solid #39d2c0; }
+        .micelaneo-box { background: linear-gradient(145deg, #2d2000, #1a1200); border: 3px solid #f0c040; }
+        .admin-box { background: linear-gradient(145deg, #1e293b, #111827); border: 3px solid #8b949e; }
+        
+        .arrow-down { 
+            display: flex; flex-direction: column; align-items: center; 
+            color: #d29922; font-size: 30px; padding: 10px 0; font-weight: bold;
+        }
+        .arrow-up { 
+            display: flex; flex-direction: column; align-items: center; 
+            color: #f85149; font-size: 22px; padding: 6px 0; font-weight: bold;
+        }
+        .arrow-label { font-size: 11px; color: #8b949e; margin: 3px 0; font-style: italic; }
+        .arrow-label-warn { font-size: 11px; color: #f0883e; margin: 3px 0; font-style: italic; font-weight: 600; }
+        
+        .split-row { display: flex; gap: 50px; align-items: flex-start; justify-content: center; flex-wrap: wrap; }
+        .split-col { display: flex; flex-direction: column; align-items: center; min-width: 200px; }
+        
+        .tag { 
+            display: inline-block; padding: 5px 16px; border-radius: 20px; 
+            font-size: 12px; font-weight: 700; margin: 4px; letter-spacing: 0.5px;
+        }
+        .tag-ok { background: #0d3320; color: #3fb950; border: 1px solid #3fb950; }
+        .tag-bad { background: #3d0a0a; color: #f85149; border: 1px solid #f85149; }
+        .tag-opt { background: #1e293b; color: #bc8cff; border: 1px solid #bc8cff; }
+        .tag-warn { background: #3d2000; color: #f0883e; border: 1px solid #f0883e; }
+        
+        .divider {
+            width: 100%; height: 2px; 
+            background: linear-gradient(90deg, transparent, #30363d, #f0c040, #30363d, transparent);
+            margin: 30px 0;
+        }
+        .section-label {
+            color: #f0c040; font-size: 24px; font-weight: 700; text-align: center;
+            margin: 30px 0 18px; letter-spacing: 3px; text-transform: uppercase;
+        }
+        
+        .legend {
+            display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;
+            margin-bottom: 35px; background: #0d1117; padding: 20px 30px; border-radius: 16px;
+            border: 2px solid #30363d;
+        }
+        .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #b0b8c1; }
+        .legend-dot { width: 18px; height: 18px; border-radius: 5px; }
+        
+        .ws-bar {
+            background: #0d1a2d; border: 1px dashed #58a6ff; border-radius: 10px;
+            padding: 10px 25px; margin: 12px 0; text-align: center; font-size: 11px;
+            color: #58a6ff; letter-spacing: 1px;
+        }
+        
+        .back-arrow {
+            display: flex; align-items: center; gap: 10px; color: #f85149;
+            font-size: 14px; font-weight: 600; margin: 10px 0;
+        }
+        
+        @media (max-width: 900px) { 
+            .box { min-width: 200px; padding: 15px 20px; }
+            .split-row { gap: 20px; }
+            .decision-box { min-width: 200px; }
+        }
+    </style>
+</head>
+<body>
+    
+    <h1>🏭 DIAGRAMA DE FLUJO DE PRODUCCIÓN</h1>
+    <p class="subtitle">Sistema Integral TEGRA · Trazabilidad Completa · Todas las Áreas Conectadas</p>
+    
+    <!-- LEYENDA -->
+    <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#0d3320; border:2px solid #3fb950;"></div> Inicio / Fin</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#3d2e00; border:2px solid #d29922; border-radius:50%;"></div> Decisión</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#0d2847; border:2px solid #58a6ff;"></div> Recepción</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#2d1040; border:2px solid #bc8cff;"></div> Diseño</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#0d2d3d; border:2px solid #39d2c0;"></div> Sublimado</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#0d3340; border:2px solid #39d353;"></div> Plotter</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#1a3d0d; border:2px solid #3fb950;"></div> Calidad</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#3d1400; border:2px solid #f0883e;"></div> RH (Revisión)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#2d2000; border:2px solid #f0c040;"></div> Miceláneos</div>
+    </div>
+    
+    <div class="diagram">
+        
+        <!-- ============================================ -->
+        <!-- FASE 1: ENTRADA - RECEPCIÓN + MICELÁNEOS -->
+        <!-- ============================================ -->
+        <div class="section-label">📌 FASE 1 · ENTRADA DE MATERIAL A PLANTA</div>
+        
+        <div class="split-row">
+            <div class="split-col">
+                <div class="box start-box">
+                    <div class="icon">📋</div>
+                    <div class="title">CREAR LOTE DE PRODUCCIÓN</div>
+                    <div class="desc">
+                        Registro de nuevo lote en el sistema<br>
+                        <span class="highlight">Código, Producto, Cliente, Cantidad</span><br>
+                        Prioridad: Alta / Media / Baja
+                    </div>
+                </div>
+            </div>
+            <div class="split-col">
+                <div class="box micelaneo-box">
+                    <div class="icon">📦</div>
+                    <div class="title">REGISTRO MICELÁNEO</div>
+                    <div class="desc">
+                        Material variado, especial o muestras<br>
+                        <span class="highlight">Se sincroniza automáticamente</span><br>
+                        con la tabla principal de lotes
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇ ⬇</div>
+        
+        <!-- ============================================ -->
+        <!-- FASE 2: RECEPCIÓN -->
+        <!-- ============================================ -->
+        <div class="section-label">📌 FASE 2 · RECEPCIÓN DE PLANTA</div>
+        
+        <div class="box recepcion-box">
+            <div class="icon">📥</div>
+            <div class="title">RECEPCIÓN</div>
+            <div class="desc">
+                <span class="highlight">Todo lote inicia aquí</span><br>
+                El operador de recepción registra el ingreso del material<br>
+                Se asigna: <span class="highlight">estado "En Espera"</span><br>
+                Se registra: fecha de ingreso, motivo, operador que recibe<br>
+                Se guarda en el historial de recepción
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇</div>
+        <div class="ws-bar">🔔 Notificación: LOTE_INGRESADO_RH · NUEVO_LOTE</div>
+        <div class="arrow-down">⬇</div>
+        
+        <div class="box decision-box">
+            <div class="icon">❓</div>
+            <div class="title">ASIGNAR RUTA DE PRODUCCIÓN</div>
+            <div class="desc">Recepción define el destino del lote según el tipo de trabajo</div>
+        </div>
+        
+        <div class="split-row">
+            <div class="split-col">
+                <span class="tag tag-opt">RUTA 1</span>
+                <div class="arrow-down">⬇</div>
+                <div class="box design-box">
+                    <div class="icon">🎨</div>
+                    <div class="title">DISEÑO GRÁFICO</div>
+                    <div class="desc">Requiere creación<br>de arte o diseño</div>
+                </div>
+            </div>
+            <div class="split-col">
+                <span class="tag tag-opt">RUTA 2</span>
+                <div class="arrow-down">⬇</div>
+                <div class="box sublimado-box">
+                    <div class="icon">🔥</div>
+                    <div class="title">PRODUCCIÓN SUBLIMADO</div>
+                    <div class="desc">Producción directa<br>en máquina de sublimado</div>
+                </div>
+            </div>
+            <div class="split-col">
+                <span class="tag tag-opt">RUTA 3</span>
+                <div class="arrow-down">⬇</div>
+                <div class="box plotter-box">
+                    <div class="icon">✂️</div>
+                    <div class="title">PRODUCCIÓN PLOTTER</div>
+                    <div class="desc">Producción directa<br>en máquina de plotter</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇ ⬇ ⬇</div>
+        <div class="arrow-label">Recepción registra la salida: fecha, destino, operador, tiempo en recepción</div>
+        
+        <!-- ============================================ -->
+        <!-- FASE 3: DISEÑO GRÁFICO -->
+        <!-- ============================================ -->
+        <div class="divider"></div>
+        <div class="section-label">📌 FASE 3 · DISEÑO GRÁFICO</div>
+        
+        <div class="box design-box">
+            <div class="icon">🎨</div>
+            <div class="title">ÁREA DE DISEÑO</div>
+            <div class="desc">
+                <span class="highlight">Inicio de sesión con código de carnet</span><br>
+                <br>
+                <b>🔓 BUZÓN PÚBLICO:</b> Lotes visibles para todos los diseñadores<br>
+                Cualquier diseñador puede tomar el lote y trabajar en él<br>
+                <br>
+                <b>🔒 BUZÓN PRIVADO:</b> Lotes asignados por el supervisor<br>
+                Solo el diseñador asignado puede ver y trabajar el lote<br>
+                <br>
+                <b>📋 MIS LOTES:</b> El diseñador ve sus lotes en proceso<br>
+                <b>📊 ESTADÍSTICAS:</b> Eficiencia, tiempo promedio, completados<br>
+                <b>📜 HISTORIAL:</b> Todos los lotes completados por el diseñador
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇</div>
+        
+        <div class="box decision-box">
+            <div class="icon">❓</div>
+            <div class="title">¿EL DISEÑADOR TOMA EL LOTE?</div>
+            <div class="desc">El diseñador decide tomar el lote y comienza a trabajar</div>
+        </div>
+        
+        <div class="split-row">
+            <div class="split-col">
+                <span class="tag tag-ok">✅ SÍ, TOMAR LOTE</span>
+                <div class="arrow-down">⬇</div>
+                <div class="box design-box">
+                    <div class="icon">✏️</div>
+                    <div class="title">DISEÑO EN PROCESO</div>
+                    <div class="desc">
+                        El diseñador trabaja en el arte<br>
+                        Estado: <span class="highlight">"En Proceso"</span><br>
+                        Se registra tiempo de inicio
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                <div class="box design-box">
+                    <div class="icon">✅</div>
+                    <div class="title">FINALIZAR DISEÑO</div>
+                    <div class="desc">
+                        El diseñador completa el trabajo<br>
+                        Registra <span class="highlight">tiempo empleado</span><br>
+                        Estado: <span class="highlight">"Pendiente"</span> para Calidad
+                    </div>
+                </div>
+            </div>
+            <div class="split-col">
+                <span class="tag tag-opt">🔒 ASIGNACIÓN PRIVADA</span>
+                <div class="arrow-down">⬇</div>
+                <div class="box design-box">
+                    <div class="icon">👔</div>
+                    <div class="title">SUPERVISOR ASIGNA</div>
+                    <div class="desc">
+                        El supervisor de diseño<br>
+                        asigna el lote a un<br>
+                        diseñador específico
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇</div>
+        <div class="ws-bar">🔔 Notificación: LOTE_TOMADO · LOTE_ASIGNADO_PRIVADO · LOTE_FINALIZADO</div>
+        <div class="arrow-down">⬇</div>
+        <div class="arrow-label">✅ Diseño completado · Envío automático a Control de Calidad</div>
+        
+        <!-- ============================================ -->
+        <!-- FASE 4: PRODUCCIÓN (SUBLIMADO + PLOTTER) -->
+        <!-- ============================================ -->
+        <div class="divider"></div>
+        <div class="section-label">📌 FASE 4 · PRODUCCIÓN</div>
+        
+        <div class="box decision-box">
+            <div class="icon">❓</div>
+            <div class="title">SELECCIÓN DE LÍNEA DE PRODUCCIÓN</div>
+            <div class="desc">¿Sublimado o Plotter?</div>
+        </div>
+        
+        <div class="split-row">
+            <!-- ============ SUBLIMADO ============ -->
+            <div class="split-col">
+                <span class="tag tag-opt">SUBLIMADO</span>
+                
+                <div class="box sublimado-box">
+                    <div class="icon">👔</div>
+                    <div class="title">LOGIN SUPERVISOR</div>
+                    <div class="desc">
+                        Inicia sesión con código<br>
+                        Revisa lotes pendientes<br>
+                        Selecciona máquina disponible
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box sublimado-box">
+                    <div class="icon">🖨️</div>
+                    <div class="title">ASIGNAR MÁQUINA SUBLIMADO</div>
+                    <div class="desc">
+                        Selecciona máquina disponible<br>
+                        Estado cambia a <span class="highlight">"Ocupada"</span><br>
+                        Asigna supervisor y operador<br>
+                        Registra fecha de inicio
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box sublimado-box">
+                    <div class="icon">👷</div>
+                    <div class="title">OPERADOR SUBLIMADO</div>
+                    <div class="desc">
+                        Inicia sesión en la máquina<br>
+                        Procesa el lote<br>
+                        Monitorea temperatura y velocidad
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box sublimado-box">
+                    <div class="icon">✅</div>
+                    <div class="title">FINALIZAR SUBLIMADO</div>
+                    <div class="desc">
+                        Registra <span class="highlight">cantidad procesada</span><br>
+                        Calcula <span class="highlight">eficiencia</span> y <span class="highlight">tiempo total</span><br>
+                        Estado: <span class="highlight">"Completado"</span><br>
+                        Libera la máquina
+                    </div>
+                </div>
+            </div>
+            
+            <!-- ============ PLOTTER ============ -->
+            <div class="split-col">
+                <span class="tag tag-opt">PLOTTER</span>
+                
+                <div class="box plotter-box">
+                    <div class="icon">👔</div>
+                    <div class="title">LOGIN SUPERVISOR</div>
+                    <div class="desc">
+                        Inicia sesión con código<br>
+                        Revisa lotes pendientes<br>
+                        Selecciona máquina disponible
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box plotter-box">
+                    <div class="icon">🖌️</div>
+                    <div class="title">ASIGNAR MÁQUINA PLOTTER</div>
+                    <div class="desc">
+                        Selecciona máquina disponible<br>
+                        <span class="highlight">Verifica nivel de tinta</span><br>
+                        Estado cambia a <span class="highlight">"Ocupada"</span><br>
+                        Asigna supervisor y operador
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box plotter-box">
+                    <div class="icon">👷</div>
+                    <div class="title">OPERADOR PLOTTER</div>
+                    <div class="desc">
+                        Inicia sesión en la máquina<br>
+                        Procesa el lote<br>
+                        Monitorea tinta y velocidad
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box plotter-box">
+                    <div class="icon">✅</div>
+                    <div class="title">FINALIZAR PLOTTER</div>
+                    <div class="desc">
+                        Registra <span class="highlight">cantidad procesada</span><br>
+                        Calcula <span class="highlight">eficiencia</span> y <span class="highlight">tiempo total</span><br>
+                        <span class="highlight">Actualiza nivel de tinta</span><br>
+                        Estado: <span class="highlight">"Completado"</span><br>
+                        Libera la máquina
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇ ⬇</div>
+        <div class="ws-bar">🔔 Notificación: LOTE_ASIGNADO_SUBLIMADO · LOTE_ASIGNADO_PLOTTER · PRODUCCION_FINALIZADA</div>
+        <div class="arrow-down">⬇ ⬇</div>
+        <div class="arrow-label">✅ Producción completada · Envío automático a Control de Calidad</div>
+        
+        <!-- ============================================ -->
+        <!-- FASE 5: CONTROL DE CALIDAD -->
+        <!-- ============================================ -->
+        <div class="divider"></div>
+        <div class="section-label">📌 FASE 5 · CONTROL DE CALIDAD</div>
+        
+        <div class="box quality-box">
+            <div class="icon">🔍</div>
+            <div class="title">INSPECCIÓN DE CALIDAD</div>
+            <div class="desc">
+                <span class="highlight">⚠️ TODOS los lotes pasan por Calidad</span><br>
+                Vengan de Diseño, Sublimado o Plotter<br>
+                <br>
+                El inspector inicia sesión con su código<br>
+                Revisa el lote físicamente<br>
+                Evalúa y registra:<br>
+                · <span class="highlight">Resultado:</span> Aprobado / Rechazado<br>
+                · <span class="highlight">Puntaje de calidad</span> (1-100)<br>
+                · <span class="highlight">Nivel:</span> Excelente / Bueno / Regular / Malo<br>
+                · <span class="highlight">Defectos encontrados</span><br>
+                · <span class="highlight">Observaciones</span>
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇</div>
+        <div class="ws-bar">🔔 Notificación: NUEVO_LOTE_CALIDAD</div>
+        <div class="arrow-down">⬇</div>
+        
+        <div class="box decision-box" style="min-width: 400px;">
+            <div class="icon">❓</div>
+            <div class="title">RESULTADO DE INSPECCIÓN DE CALIDAD</div>
+            <div class="desc">¿El lote cumple con los estándares de calidad requeridos?</div>
+        </div>
+        
+        <div class="split-row">
+            <!-- ============ APROBADO ============ -->
+            <div class="split-col">
+                <span class="tag tag-ok">✅ APROBADO</span>
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box storage-box">
+                    <div class="icon">📦</div>
+                    <div class="title">ENVIAR A ALMACÉN</div>
+                    <div class="desc">
+                        Lote aprobado y listo para entrega<br>
+                        <span class="highlight">Estado: COMPLETADO</span><br>
+                        <span class="highlight">Progreso: 100%</span><br>
+                        Trazabilidad completa registrada
+                    </div>
+                </div>
+                
+                <div class="arrow-down">⬇</div>
+                
+                <div class="box end-box" style="border-color:#f0c040; background:linear-gradient(145deg, #2d2000, #1a1200);">
+                    <div class="icon">🏁</div>
+                    <div class="title">FIN DEL PROCESO</div>
+                    <div class="desc">
+                        ✅ Lote completado exitosamente<br>
+                        Historial completo de movimientos<br>
+                        Tiempos, eficiencia y calidad registrados
+                    </div>
+                </div>
+            </div>
+            
+            <!-- ============ RECHAZADO ============ -->
+            <div class="split-col">
+                <span class="tag tag-bad">❌ RECHAZADO</span>
+                <div class="arrow-down" style="color:#f85149;">⬇</div>
+                
+                <div class="box" style="background:linear-gradient(145deg, #3d0000, #260000); border:3px solid #f85149;">
+                    <div class="icon">🚫</div>
+                    <div class="title">LOTE RECHAZADO</div>
+                    <div class="desc">
+                        No cumple con la calidad requerida<br>
+                        Se registra el <span class="highlight">motivo del rechazo</span><br>
+                        Se documentan los defectos
+                    </div>
+                </div>
+                
+                <div class="arrow-down" style="color:#f85149;">⬇</div>
+                
+                <div class="box decision-box" style="border-color:#f85149; min-width:350px;">
+                    <div class="icon">❓</div>
+                    <div class="title">ANÁLISIS DE RECHAZO</div>
+                    <div class="desc">¿Qué tipo de corrección necesita el lote?</div>
+                </div>
+                
+                <div class="split-row" style="gap:25px;">
+                    <div class="split-col">
+                        <span class="tag tag-bad">DEFECTO DE DISEÑO</span>
+                        <div class="arrow-down" style="color:#f85149;">⬇</div>
+                        <div class="box design-box" style="border-color:#f85149;">
+                            <div class="icon">🔙</div>
+                            <div class="title">REGRESA A DISEÑO</div>
+                            <div class="desc">
+                                Corregir arte gráfico<br>
+                                <span class="highlight">REINGRESO</span>
+                            </div>
+                        </div>
+                        <div class="arrow-up">⬆</div>
+                        <div class="arrow-label-warn">↻ Ciclo de reingreso a Diseño</div>
+                    </div>
+                    
+                    <div class="split-col">
+                        <span class="tag tag-bad">DEFECTO DE PRODUCCIÓN</span>
+                        <div class="arrow-down" style="color:#f85149;">⬇</div>
+                        <div class="box" style="background:linear-gradient(145deg, #1a0a20, #0d0515); border:3px solid #bc8cff;">
+                            <div class="icon">🔙</div>
+                            <div class="title">REGRESA A PRODUCCIÓN</div>
+                            <div class="desc">
+                                Reprocesar en Sublimado o Plotter<br>
+                                <span class="highlight">REINGRESO</span>
+                            </div>
+                        </div>
+                        <div class="arrow-up">⬆</div>
+                        <div class="arrow-label-warn">↻ Ciclo de reingreso a Producción</div>
+                    </div>
+                </div>
+                
+                <div class="arrow-down" style="color:#f85149; margin-top:15px;">⬇</div>
+                
+                <!-- RH - ÁREA DE INCOMPLETOS -->
+                <div class="box rh-box" style="min-width:350px;">
+                    <div class="icon">🔧</div>
+                    <div class="title">RH · REVISIÓN Y REPOSICIÓN</div>
+                    <div class="desc">
+                        <span class="highlight">⚠️ ÁREA DE INCOMPLETOS Y REPOSICIONES</span><br>
+                        <br>
+                        Aquí llegan los lotes que necesitan:<br>
+                        · Reposición de piezas faltantes<br>
+                        · Correcciones mayores<br>
+                        · Revisión completa del lote<br>
+                        · Reempaque o reetiquetado<br>
+                        <br>
+                        <span class="highlight">El lote se reingresa al sistema</span><br>
+                        Se registra como nuevo ingreso a planta<br>
+                        Se evalúa si va a Diseño, Sublimado o Plotter
+                    </div>
+                </div>
+                
+                <div class="arrow-up">⬆</div>
+                <div class="arrow-label-warn" style="font-size:13px;">↻ El lote vuelve a RECEPCIÓN para reiniciar el flujo</div>
+            </div>
+        </div>
+        
+        <!-- ============================================ -->
+        <!-- FLUJO PARALELO: MICELÁNEOS -->
+        <!-- ============================================ -->
+        <div class="divider"></div>
+        <div class="section-label">📌 FLUJO PARALELO · MICELÁNEOS</div>
+        
+        <div class="split-row">
+            <div class="split-col">
+                <div class="box micelaneo-box">
+                    <div class="icon">📦</div>
+                    <div class="title">CREAR LOTE MICELÁNEO</div>
+                    <div class="desc">
+                        Material variado, especial o muestras<br>
+                        <span class="highlight">Sincronización automática</span><br>
+                        con la tabla principal de lotes
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                <div class="box micelaneo-box">
+                    <div class="icon">📝</div>
+                    <div class="title">CREAR REGISTRO</div>
+                    <div class="desc">
+                        Tipo de material<br>
+                        Área de origen y destino<br>
+                        Cantidad y prioridad<br>
+                        Operador que registra
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                <div class="box micelaneo-box">
+                    <div class="icon">🔄</div>
+                    <div class="title">MOVIMIENTO AUTOMÁTICO</div>
+                    <div class="desc">
+                        El lote se mueve en la tabla principal<br>
+                        Se registra en historial de movimientos<br>
+                        <span class="highlight">Se notifica en tiempo real</span>
+                    </div>
+                </div>
+            </div>
+            <div class="split-col">
+                <div class="box micelaneo-box">
+                    <div class="icon">📊</div>
+                    <div class="title">CONSULTAS</div>
+                    <div class="desc">
+                        Ver todos los lotes miceláneos<br>
+                        Ver registros por lote<br>
+                        Últimos movimientos<br>
+                        Eliminar registros
+                    </div>
+                </div>
+                <div class="arrow-down">⬇</div>
+                <div class="box micelaneo-box">
+                    <div class="icon">🗑️</div>
+                    <div class="title">ELIMINAR REGISTRO</div>
+                    <div class="desc">
+                        Borra el registro y sus<br>
+                        movimientos asociados
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- ============================================ -->
+        <!-- MÓDULO ADMIN -->
+        <!-- ============================================ -->
+        <div class="divider"></div>
+        <div class="section-label">📌 MÓDULO ADMINISTRADOR</div>
+        
+        <div class="split-row">
+            <div class="split-col">
+                <div class="box admin-box">
+                    <div class="icon">👑</div>
+                    <div class="title">LOGIN ADMINISTRADOR</div>
+                    <div class="desc">Acceso exclusivo<br>con contraseña maestra</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="arrow-down">⬇</div>
+        
+        <div class="split-row">
+            <div class="split-col">
+                <div class="box admin-box">
+                    <div class="icon">👥</div>
+                    <div class="title">GESTIÓN OPERADORES</div>
+                    <div class="desc">
+                        <span class="highlight">Agregar</span> nuevos operadores<br>
+                        <span class="highlight">Eliminar</span> operadores<br>
+                        Por área:<br>
+                        · Sublimado<br>
+                        · Plotter<br>
+                        · RH (Revisión)<br>
+                        · Diseño<br>
+                        · Calidad
+                    </div>
+                </div>
+            </div>
+            <div class="split-col">
+                <div class="box admin-box">
+                    <div class="icon">👔</div>
+                    <div class="title">GESTIÓN SUPERVISORES</div>
+                    <div class="desc">
+                        <span class="highlight">Agregar</span> nuevos supervisores<br>
+                        <span class="highlight">Eliminar</span> supervisores<br>
+                        Por área:<br>
+                        · Sublimado<br>
+                        · Plotter<br>
+                        · RH (Revisión)<br>
+                        · Diseño<br>
+                        · Calidad
+                    </div>
+                </div>
+            </div>
+            <div class="split-col">
+                <div class="box admin-box">
+                    <div class="icon">📊</div>
+                    <div class="title">RESUMEN GENERAL</div>
+                    <div class="desc">
+                        Ver todo el personal<br>
+                        registrado por área<br>
+                        Operadores y supervisores
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- ============================================ -->
+        <!-- RESUMEN FINAL -->
+        <!-- ============================================ -->
+        <div class="divider"></div>
+        
+        <div class="box" style="background:linear-gradient(145deg, #0d1a2d, #060f1a); border:3px solid #58a6ff; min-width:700px;">
+            <div class="icon">🔄</div>
+            <div class="title">CICLO COMPLETO DE PRODUCCIÓN</div>
+            <div class="desc" style="font-size:14px; line-height:2.2;">
+                <b>📋 INICIO</b> → Lote creado o Miceláneo sincronizado<br>
+                <b>📥 RECEPCIÓN</b> → Ingreso obligatorio · Registro de entrada · Asignación de ruta<br>
+                <b>🎨 DISEÑO</b> → Buzón público/privado · Diseñador trabaja · Finaliza · <span style="color:#f0c040;">Va a Calidad</span><br>
+                <b>🔥 SUBLIMADO</b> → Supervisor asigna máquina · Operador procesa · Finaliza · <span style="color:#f0c040;">Va a Calidad</span><br>
+                <b>✂️ PLOTTER</b> → Supervisor asigna máquina · Operador procesa · Tinta · Finaliza · <span style="color:#f0c040;">Va a Calidad</span><br>
+                <b>🔍 CALIDAD</b> → Inspección obligatoria · Puntaje · Defectos<br>
+                <b>✅ APROBADO</b> → Almacén · Progreso 100% · <span style="color:#3fb950;">🏁 FIN</span><br>
+                <b>🚫 RECHAZADO</b> → <span style="color:#f85149;">Regresa a Diseño / Producción / RH</span><br>
+                <b>🔧 RH (REVISIÓN)</b> → Reposiciones · Incompletos · <span style="color:#f0883e;">Reingreso al flujo</span>
+            </div>
+        </div>
+        
+    </div>
+</body>
+</html>

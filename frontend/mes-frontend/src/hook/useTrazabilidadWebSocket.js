@@ -2,19 +2,21 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 
 // ============================================
-// CONFIGURACIÓN CENTRAL - MISMA PARA TODAS
+// ✅ CORREGIDO - Apuntando a tu servidor local
 // ============================================
-const WS_URL = 'wss://glowing-lamp-r47wvpq4574fxv7j-8080.app.github.dev';
+const WS_URL = 'ws://localhost:5002';  // 🔥 CAMBIADO a tu servidor local
 
-// Eventos globales
+// Eventos que tu servidor envía (basado en tu server.js)
 export const EVENTOS = {
-  INIT: 'INIT',
-  ACTUALIZACION: 'ACTUALIZACION',
-  MOVIMIENTO: 'MOVIMIENTO',
-  NUEVO_LOTE: 'NUEVO_LOTE',
-  ESCANEO: 'ESCANEO',
-  ASIGNACION: 'ASIGNACION',
-  FINALIZACION: 'FINALIZACION'
+  CONNECTED: 'CONNECTED',
+  MOVIMIENTO_LOTE: 'MOVIMIENTO_LOTE',      // Cuando se mueve un lote
+  LOTE_ACTUALIZADO: 'LOTE_ACTUALIZADO',    // Cuando se actualiza un lote
+  NUEVO_LOTE: 'NUEVO_LOTE',                // Cuando se crea un lote
+  LOTE_TOMADO: 'LOTE_TOMADO',              // Cuando un diseñador toma un lote
+  LOTE_FINALIZADO: 'LOTE_FINALIZADO',      // Cuando se finaliza un lote
+  PRODUCCION_FINALIZADA: 'PRODUCCION_FINALIZADA',
+  LOTE_ASIGNADO_PRIVADO: 'LOTE_ASIGNADO_PRIVADO',
+  NUEVO_LOTE_CALIDAD: 'NUEVO_LOTE_CALIDAD'
 };
 
 export const useTrazabilidadWebSocket = (nombreInterfaz, onMessageCallback) => {
@@ -22,29 +24,58 @@ export const useTrazabilidadWebSocket = (nombreInterfaz, onMessageCallback) => {
   const [ultimoMovimiento, setUltimoMovimiento] = useState(null);
   const [lotesGlobales, setLotesGlobales] = useState([]);
   const wsRef = useRef(null);
+  const reconnectTimeoutRef = useRef(null);
 
-  useEffect(() => {
-    console.log(`🔌 ${nombreInterfaz} conectando...`);
+  const conectar = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    
+    console.log(`🔌 ${nombreInterfaz} conectando a ${WS_URL}...`);
     
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
     
     ws.onopen = () => {
-      console.log(`✅ ${nombreInterfaz} conectado`);
+      console.log(`✅ ${nombreInterfaz} conectado al servidor`);
       setConectado(true);
+      // Enviar identificación de la interfaz
+      ws.send(JSON.stringify({ type: 'IDENTIFICAR', interfaz: nombreInterfaz }));
     };
     
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        console.log(`📦 ${nombreInterfaz} recibió:`, data.type);
+        console.log(`📡 ${nombreInterfaz} recibió:`, data.type, data.data);
         
-        // Actualizar estado global
-        if (data.type === EVENTOS.INIT || data.type === EVENTOS.ACTUALIZACION) {
-          setLotesGlobales(data.data.lotes || []);
-          if (data.data.ultimoMovimiento) {
-            setUltimoMovimiento(data.data.ultimoMovimiento);
-          }
+        // Manejar eventos específicos
+        switch (data.type) {
+          case 'MOVIMIENTO_LOTE':
+            setUltimoMovimiento({
+              lote: data.data.loteCodigo,
+              desde: data.data.desde,
+              hacia: data.data.hacia,
+              operador: data.data.operador,
+              timestamp: data.timestamp
+            });
+            break;
+          case 'LOTE_ACTUALIZADO':
+            // Actualizar lista global si es necesario
+            if (data.data.lote) {
+              setLotesGlobales(prev => {
+                const exists = prev.find(l => l.id === data.data.lote.id);
+                if (exists) {
+                  return prev.map(l => l.id === data.data.lote.id ? data.data.lote : l);
+                }
+                return [data.data.lote, ...prev];
+              });
+            }
+            break;
+          case 'NUEVO_LOTE':
+            if (data.data.lote) {
+              setLotesGlobales(prev => [data.data, ...prev]);
+            }
+            break;
+          default:
+            break;
         }
         
         // Llamar al callback específico de cada interfaz
@@ -52,7 +83,7 @@ export const useTrazabilidadWebSocket = (nombreInterfaz, onMessageCallback) => {
           onMessageCallback(data);
         }
       } catch (error) {
-        console.error('Error:', error);
+        console.error('Error parsing message:', error);
       }
     };
     
@@ -62,51 +93,24 @@ export const useTrazabilidadWebSocket = (nombreInterfaz, onMessageCallback) => {
     };
     
     ws.onclose = () => {
-      console.log(`❌ ${nombreInterfaz} desconectado`);
+      console.log(`🔌 ${nombreInterfaz} desconectado, reconectando en 3s...`);
       setConectado(false);
+      reconnectTimeoutRef.current = setTimeout(() => conectar(), 3000);
     };
-    
-    return () => ws.close();
-  }, [nombreInterfaz]);
+  }, [nombreInterfaz, onMessageCallback]);
 
-  // Función para enviar mensajes al servidor
-  const enviar = useCallback((tipo, payload) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: tipo, payload }));
-      return true;
-    }
-    return false;
-  }, []);
-
-  // Función para escanear un lote (TODAS las interfaces la usan)
-  const escanearLote = useCallback((codigo) => {
-    enviar(EVENTOS.ESCANEO, { codigo, timestamp: Date.now() });
-  }, [enviar]);
-
-  // Función para mover un lote
-  const moverLote = useCallback((loteId, area) => {
-    enviar(EVENTOS.MOVIMIENTO, { loteId, area, timestamp: Date.now() });
-  }, [enviar]);
-
-  // Función para asignar a máquina
-  const asignarMaquina = useCallback((loteId, maquinaId, area) => {
-    enviar(EVENTOS.ASIGNACION, { loteId, maquinaId, area, timestamp: Date.now() });
-  }, [enviar]);
-
-  // Función para finalizar lote
-  const finalizarLote = useCallback((loteId) => {
-    enviar(EVENTOS.FINALIZACION, { loteId, timestamp: Date.now() });
-  }, [enviar]);
+  useEffect(() => {
+    conectar();
+    return () => {
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [conectar]);
 
   return {
     conectado,
     ultimoMovimiento,
     lotesGlobales,
-    enviar,
-    escanearLote,
-    moverLote,
-    asignarMaquina,
-    finalizarLote,
-    wsRef
+    wsRef: wsRef.current
   };
 };

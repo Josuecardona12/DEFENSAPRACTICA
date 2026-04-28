@@ -34,6 +34,44 @@ const Login = () => {
     localStorage.setItem('modoOscuroLogin', modoOscuro);
   }, [modoOscuro]);
 
+  // Función para determinar el rol basado en tipo + area
+  const determinarRol = (usuario) => {
+    const { tipo, area } = usuario;
+    
+    // Admin por código especial
+    if (usuario.codigo === 'ADMIN' || usuario.codigo === 'ADM001') {
+      return 'admin';
+    }
+    
+    // Diseñador
+    if (area === 'diseno' && tipo === 'disenador') {
+      return 'disenador';
+    }
+    
+    // Calidad (inspector o supervisor)
+    if (area === 'calidad') {
+      return 'calidad';
+    }
+    
+    // Operador de producción (sublimado o plotter)
+    if ((area === 'sublimado' || area === 'plotter') && tipo === 'operador') {
+      return 'operador';
+    }
+    
+    // Supervisor de producción
+    if ((area === 'sublimado' || area === 'plotter') && tipo === 'supervisor') {
+      return 'supervisor';
+    }
+    
+    // RH
+    if (area === 'rh') {
+      return 'rh';
+    }
+    
+    // Default
+    return 'dashboard';
+  };
+
   const handleLogin = async () => {
     if (!codigo.trim()) {
       setError('❌ Escanea o ingresa tu código de carnet');
@@ -45,6 +83,39 @@ const Login = () => {
     setUsuarioInfo(null);
 
     try {
+      // Verificar si es admin
+      if (codigo.toUpperCase() === 'ADMIN' || codigo.toUpperCase() === 'ADM001') {
+        // Intentar login admin con contraseña por defecto
+        const adminResponse = await fetch(`${API_URL}/auth/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: 'TEGRA2026' })
+        });
+        
+        const adminData = await adminResponse.json();
+        
+        if (adminData.success) {
+          const adminUser = {
+            id: 0,
+            codigo: 'ADMIN',
+            nombre: 'Administrador',
+            tipo: 'admin',
+            area: 'admin',
+            rol: 'admin',
+            avatar: '👑',
+            color: '#ef4444'
+          };
+          
+          setUsuarioInfo(adminUser);
+          localStorage.setItem('token', adminData.token);
+          localStorage.setItem('usuario', JSON.stringify(adminUser));
+          
+          setTimeout(() => navigate('/dashboard'), 1500);
+          return;
+        }
+      }
+
+      // Login normal por código
       const response = await fetch(`${API_URL}/auth/login-by-code`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -54,28 +125,36 @@ const Login = () => {
       const data = await response.json();
 
       if (data.success) {
-        setUsuarioInfo(data.usuario);
+        const usuario = data.usuario;
+        const rol = determinarRol(usuario);
         
-        localStorage.setItem('token', data.token);
-        localStorage.setItem('usuario', JSON.stringify(data.usuario));
+        // Agregar rol al objeto usuario
+        usuario.rol = rol;
+        
+        setUsuarioInfo(usuario);
+        
+        localStorage.setItem('token', data.token || '');
+        localStorage.setItem('usuario', JSON.stringify(usuario));
 
         setTimeout(() => {
-          switch (data.usuario.rol) {
+          switch (rol) {
+            case 'admin':
+              navigate('/dashboard');
+              break;
             case 'disenador':
               navigate('/buzon-diseno');
               break;
             case 'calidad':
               navigate('/calidad');
               break;
-            case 'admin':
-            case 'Administrador':
-              navigate('/dashboard');
+            case 'operador':
+              navigate('/produccion');
               break;
             case 'supervisor':
               navigate('/supervisor');
               break;
-            case 'operador':
-              navigate('/produccion');
+            case 'rh':
+              navigate('/rh');
               break;
             default:
               navigate('/dashboard');
@@ -104,12 +183,12 @@ const Login = () => {
   const getRolColor = (rol) => {
     const colores = {
       admin: '#ef4444',
-      administrador: '#ef4444',
       disenador: '#3b82f6',
       calidad: '#10b981',
-      produccion: '#f59e0b',
+      operador: '#06b6d4',
       supervisor: '#8b5cf6',
-      operador: '#06b6d4'
+      rh: '#f59e0b',
+      dashboard: '#6366f1'
     };
     return colores[rol?.toLowerCase()] || '#6366f1';
   };
@@ -117,14 +196,27 @@ const Login = () => {
   const getRolIcono = (rol) => {
     const iconos = {
       admin: '👑',
-      administrador: '👑',
       disenador: '🎨',
-      calidad: '✓',
-      produccion: '⚙️',
+      calidad: '✅',
+      operador: '🔧',
       supervisor: '👔',
-      operador: '🔧'
+      rh: '👥',
+      dashboard: '👤'
     };
     return iconos[rol?.toLowerCase()] || '👤';
+  };
+
+  const getRolNombre = (rol) => {
+    const nombres = {
+      admin: 'ADMINISTRADOR',
+      disenador: 'DISEÑADOR',
+      calidad: 'CALIDAD',
+      operador: 'OPERADOR',
+      supervisor: 'SUPERVISOR',
+      rh: 'RH',
+      dashboard: 'USUARIO'
+    };
+    return nombres[rol?.toLowerCase()] || rol?.toUpperCase() || 'USUARIO';
   };
 
   return (
@@ -217,10 +309,13 @@ const Login = () => {
                 <div className="user-details">
                   <div className="user-name">{usuarioInfo.nombre}</div>
                   <div className="user-codigo">{usuarioInfo.codigo}</div>
+                  <div className="user-area" style={{ fontSize: '11px', color: '#94a3b8' }}>
+                    {usuarioInfo.area?.toUpperCase()} · {usuarioInfo.tipo?.toUpperCase()}
+                  </div>
                 </div>
               </div>
               <div className="user-role-badge" style={{ backgroundColor: getRolColor(usuarioInfo.rol) }}>
-                {getRolIcono(usuarioInfo.rol)} {usuarioInfo.rol?.toUpperCase()}
+                {getRolIcono(usuarioInfo.rol)} {getRolNombre(usuarioInfo.rol)}
               </div>
               <div className="user-message">
                 <span>✅</span> Autenticación exitosa. Redirigiendo...

@@ -3,9 +3,9 @@ import { useProduccion } from '../../context/ProduccionContext';
 import './Configuracion.css';
 
 // ============================================
-// CONFIGURACIÓN
+// ✅ CORREGIDO: Usar import.meta.env en lugar de process.env
 // ============================================
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5001/api';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
 const CACHE_TTL = 60000;
 
 // ============================================
@@ -107,7 +107,7 @@ const Configuration = () => {
     sincronizado: false,
     ultimaSincronizacion: '--:--:--',
     baseDatos: 'SQL Server',
-    entorno: process.env.NODE_ENV || 'Producción',
+    entorno: import.meta.env.MODE || 'Producción', // ✅ CORREGIDO
     apiVersion: 'v1',
     uptime: '0d 0h 0m',
     memoriaUso: 0,
@@ -308,7 +308,7 @@ const Configuration = () => {
       setUptimeSegundos(prev => prev + 1);
       setSystem(prev => ({
         ...prev,
-        memoriaUso: Math.round(performance.memory?.usedJSHeapSize / 1048576) || 0,
+        memoriaUso: window.performance?.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0,
         cacheSize: cacheRef.current.size
       }));
     }, 1000);

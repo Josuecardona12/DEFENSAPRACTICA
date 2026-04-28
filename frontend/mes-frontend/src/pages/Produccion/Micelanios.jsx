@@ -253,6 +253,7 @@ const Micelanios = () => {
       });
       
       const data = await response.json();
+      console.log('📝 Registro creado:', data);
       
       if (data.success) {
         await cargarRegistros();
@@ -268,7 +269,7 @@ const Micelanios = () => {
         
         if (navigator.vibrate) navigator.vibrate(100);
       } else {
-        mostrarMensaje(`❌ Error: ${data.error}`, 'error');
+        mostrarMensaje(`❌ Error: ${data.error || 'No se pudo registrar'}`, 'error');
       }
     } catch (error) {
       console.error('Error registrando:', error);

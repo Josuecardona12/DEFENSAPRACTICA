@@ -174,13 +174,11 @@ const CalidadDashboard = () => {
             case 'Recepción': icono = '📥'; descripcion = 'Devolver a recepción'; color = '#8b5cf6'; break;
             case 'Diseño': icono = '🎨'; descripcion = 'Requiere rediseño'; color = '#3b82f6'; break;
             case 'Plotter': icono = '🖨️'; descripcion = 'Enviar a Plotter'; color = '#f59e0b'; break;
-            case 'Corte': icono = '✂️'; descripcion = 'Rehacer corte'; color = '#ec4899'; break;
             case 'Sublimado': icono = '🔥'; descripcion = 'Rehacer sublimación'; color = '#f59e0b'; break;
             case 'Colorimetría': icono = '🎨'; descripcion = 'Ajustar colores'; color = '#14b8a6'; break;
-            case 'Preparacion': icono = '⚡'; descripcion = 'Requiere preparación'; color = '#f97316'; break;
+            case 'Preparación': icono = '⚡'; descripcion = 'Requiere preparación'; color = '#f97316'; break;
             case 'Calidad': icono = '✅'; descripcion = 'Reinspección'; color = '#10b981'; break;
             case 'RH': icono = '👥'; descripcion = 'Recursos Humanos'; color = '#06b6d4'; break;
-            case 'Logística': icono = '🚚'; descripcion = 'Enviar a logística'; color = '#6366f1'; break;
             case 'Almacén': icono = '🏢'; descripcion = 'Producto terminado'; color = '#10b981'; break;
             case 'Incompleto': icono = '⚠️'; descripcion = 'Lote rechazado'; color = '#ef4444'; break;
             default: icono = '📍'; descripcion = area.nombre; color = '#6b7280';
@@ -242,7 +240,7 @@ const CalidadDashboard = () => {
           const area = l.areaActual || l.area_actual;
           return area === 'Calidad' && l.estado !== 'completado' && l.estado !== 'inspeccionado';
         });
-        const inspeccionados = data.filter(l => l.resultadoInspeccion);
+        const inspeccionados = data.filter(l => l.resultado_inspeccion || l.resultadoInspeccion);
         const historialData = data.filter(l => l.estado === 'completado');
         
         setLotesPendientes(pendientes);
@@ -268,10 +266,14 @@ const CalidadDashboard = () => {
         if (data.type === 'MOVIMIENTO_LOTE') {
           cargarLotes();
           if (data.data.hacia === 'Calidad') {
-            setUltimoLlegado({ lote: data.data.lote, timestamp: new Date() });
-            agregarNotificacionLlegada(`📋 Lote ${data.data.lote} ha llegado a Calidad`, 'info');
+            setUltimoLlegado({ lote: data.data.loteCodigo, timestamp: new Date() });
+            agregarNotificacionLlegada(`📋 Lote ${data.data.loteCodigo} ha llegado a Calidad`, 'info');
             setTimeout(() => setUltimoLlegado(null), 5000);
           }
+        }
+        if (data.type === 'NUEVO_LOTE_CALIDAD') {
+          cargarLotes();
+          agregarNotificacionLlegada(`📋 Nuevo lote en Calidad`, 'info');
         }
       } catch (error) {
         console.error('Error:', error);
@@ -340,7 +342,7 @@ const CalidadDashboard = () => {
     );
     
     const calidadFinal = resultadoInspeccion.aprobado ? 'APROBADO' : 'RECHAZADO';
-    const nivelCalidad = puntajeTotal < 20 ? 'Excelente' : puntajeTotal < 50 ? 'Bueno' : puntajeTotal < 80 ? 'Regular' : 'Deficiente';
+    const nivelCalidad = puntajeTotal >= 80 ? 'Excelente' : puntajeTotal >= 60 ? 'Bueno' : puntajeTotal >= 40 ? 'Regular' : 'Deficiente';
     
     const areaSeleccionada = areasDestino.find(a => a.nombre === resultadoInspeccion.areaDestino);
     
@@ -362,21 +364,24 @@ const CalidadDashboard = () => {
     try {
       setLoading(true);
       
+      // ✅ PAYLOAD CORREGIDO PARA EL ENDPOINT DE MOVER LOTE
+      const payload = {
+        areaDestino: areaSeleccionada.nombre,
+        operador: inspectorActual.nombre,
+        inspector: inspectorActual.nombre,
+        resultado: calidadFinal,
+        puntaje: puntajeTotal,
+        nivelCalidad: nivelCalidad,
+        defectos: JSON.stringify(resultadoInspeccion.defectos),
+        observaciones: resultadoInspeccion.observaciones
+      };
+      
+      console.log('📤 Enviando inspección:', payload);
+      
       const response = await fetch(`${API_URL}/lotes/${loteSeleccionado.id}/mover`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          areaId: areaSeleccionada.id,
-          desde: 'Calidad',
-          inspector: inspectorActual.nombre,
-          resultado: calidadFinal,
-          puntaje: puntajeTotal,
-          nivelCalidad: nivelCalidad,
-          observaciones: resultadoInspeccion.observaciones,
-          // Si es Plotter, enviamos la máquina específica
-          maquinaId: areaSeleccionada.nombre === 'Plotter' ? maquinaSeleccionada?.id : null,
-          maquinaNombre: areaSeleccionada.nombre === 'Plotter' ? maquinaSeleccionada?.nombre : null
-        })
+        body: JSON.stringify(payload)
       });
       
       if (response.ok) {
@@ -543,7 +548,7 @@ const CalidadDashboard = () => {
         </div>
       </div>
 
-      {/* LOGIN - SIN LA SECCIÓN DE CÓDIGOS DE INSPECTOR */}
+      {/* LOGIN */}
       {!inspectorActual ? (
         <div className="login-panel">
           <div className="login-card">
@@ -717,7 +722,7 @@ const CalidadDashboard = () => {
         </>
       )}
 
-      {/* MODAL INSPECCIÓN - CON SELECCIÓN DE MÁQUINA PLOTTER */}
+      {/* MODAL INSPECCIÓN */}
       {showModalInspeccionar && loteSeleccionado && inspectorActual && (
         <div className="modal-overlay" onClick={() => setShowModalInspeccionar(false)}>
           <div className="modal modal-large" onClick={e => e.stopPropagation()}>
@@ -802,7 +807,7 @@ const CalidadDashboard = () => {
                     }}
                     onClick={() => {
                       setResultadoInspeccion({...resultadoInspeccion, areaDestino: area.nombre});
-                      setMaquinaSeleccionada(null); // Resetear máquina cuando cambia el área
+                      setMaquinaSeleccionada(null);
                     }}>
                     <span className="area-icon">{area.icono}</span>
                     <div className="area-info">
@@ -814,7 +819,7 @@ const CalidadDashboard = () => {
               </div>
             </div>
 
-            {/* Selección de Máquina Plotter (solo si el área destino es Plotter) */}
+            {/* Selección de Máquina Plotter */}
             {resultadoInspeccion.areaDestino === 'Plotter' && (
               <div className="maquina-plotter-selection">
                 <label>🖨️ Selecciona la Máquina Plotter Específica:</label>
@@ -850,12 +855,6 @@ const CalidadDashboard = () => {
                     ))
                   )}
                 </div>
-                {maquinaSeleccionada && (
-                  <div className="maquina-seleccionada-info" style={{ background: `${maquinaSeleccionada.color_hex || '#f59e0b'}20`, borderColor: maquinaSeleccionada.color_hex || '#f59e0b' }}>
-                    <span>✅ Máquina seleccionada: <strong>{maquinaSeleccionada.nombre}</strong></span>
-                    <small>El lote será asignado directamente a esta máquina en Plotter</small>
-                  </div>
-                )}
                 {!maquinaSeleccionada && (
                   <div className="maquina-requerida-warning">
                     <span>⚠️ Debes seleccionar una máquina Plotter específica para este lote</span>

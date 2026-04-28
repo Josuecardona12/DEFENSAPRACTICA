@@ -164,28 +164,7 @@ const MaquinasSublimado = () => {
     }
   }, [fetchAPI]);
 
-  const cargarTodosLosLotes = useCallback(async () => {
-    try {
-      const data = await fetchAPI(`${API_URL}/sublimado/lotes`);
-      if (data && data.success) {
-        dispatch({ type: 'SET_LOTES_PENDIENTES', payload: data.pendientes || [] });
-        const produccionFormateada = (data.enProduccion || []).map(lote => ({
-          id: lote.id, loteId: lote.loteId, loteCodigo: lote.loteCodigo, codigo: lote.loteCodigo,
-          maquinaId: lote.maquinaId, maquinaNombre: lote.maquinaNombre,
-          cantidadTotal: lote.cantidadTotal || 0, cantidadProcesada: lote.cantidadProcesada || 0,
-          fechaInicio: lote.fechaInicio, estado: lote.estado,
-          supervisorId: lote.supervisorId, supervisorNombre: lote.supervisorNombre,
-          operadorId: lote.operadorId, operadorNombre: lote.operadorNombre,
-          tiempoTranscurrido: lote.tiempoTranscurrido || 0, progreso: lote.progreso || 0,
-          tiempoFormateado: formatTiempo(lote.tiempoTranscurrido || 0)
-        }));
-        dispatch({ type: 'SET_LOTES_EN_PRODUCCION', payload: produccionFormateada });
-      }
-    } catch (error) {
-      console.error('Error cargando lotes:', error);
-    }
-  }, [fetchAPI, formatTiempo]);
-
+  
   const cargarOperadores = useCallback(async () => {
     try {
       const data = await fetchAPI(`${API_URL}/sublimado/operadores`);
@@ -223,7 +202,37 @@ const MaquinasSublimado = () => {
       return data.success ? data.supervisor : null;
     } catch (error) { return null; }
   }, []);
-
+const cargarTodosLosLotes = useCallback(async () => {
+    try {
+      const data = await fetchAPI(`${API_URL}/sublimado/lotes`);
+      console.log('📦 Sublimado lotes:', data);
+      if (data && data.success) {
+        dispatch({ type: 'SET_LOTES_PENDIENTES', payload: data.pendientes || [] });
+        const produccionFormateada = (data.enProduccion || []).map(lote => ({
+          id: lote.id,
+          loteId: lote.loteId || lote.lote_id,
+          loteCodigo: lote.loteCodigo || lote.lote_codigo,
+          codigo: lote.loteCodigo || lote.lote_codigo,
+          maquinaId: lote.maquinaId || lote.maquina_id,
+          maquinaNombre: lote.maquinaNombre || lote.maquina_nombre,
+          cantidadTotal: lote.cantidadTotal || lote.cantidad_total || 0,
+          cantidadProcesada: lote.cantidadProcesada || lote.cantidad_procesada || 0,
+          fechaInicio: lote.fechaInicio || lote.fecha_inicio,
+          estado: lote.estado,
+          supervisorId: lote.supervisorId || lote.supervisor_id,
+          supervisorNombre: lote.supervisorNombre || lote.supervisor_nombre,
+          operadorId: lote.operadorId || lote.operador_id,
+          operadorNombre: lote.operadorNombre || lote.operador_nombre,
+          tiempoTranscurrido: lote.tiempoTranscurrido || 0,
+          progreso: lote.progreso || 0,
+          tiempoFormateado: formatTiempo(lote.tiempoTranscurrido || 0)
+        }));
+        dispatch({ type: 'SET_LOTES_EN_PRODUCCION', payload: produccionFormateada });
+      }
+    } catch (error) {
+      console.error('Error cargando lotes:', error);
+    }
+  }, [fetchAPI, formatTiempo]);
   const refreshAllData = useCallback(async () => {
     dispatch({ type: 'SET_LOADING', payload: true });
     try {
@@ -304,7 +313,7 @@ const MaquinasSublimado = () => {
     };
     connectWS();
     return () => { if (reconnectTimer) clearTimeout(reconnectTimer); if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.close(); };
-  }, [auth.modo, refreshAllData, mostrarNotificacion]);
+  }, [auth.modo]); // Solo depende de auth.modo
 
   useEffect(() => {
     const reloj = setInterval(() => setTiempoReal(new Date()), 1000);
@@ -317,11 +326,11 @@ const MaquinasSublimado = () => {
       timerRef.current = setInterval(() => { cargarTodosLosLotes(); cargarEstadisticas(); }, 5000);
     }
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [auth.modo, cargarTodosLosLotes, cargarEstadisticas]);
+  }, [auth.modo]); // Solo depende de auth.modo
 
   useEffect(() => {
     if (auth.modo !== 'login') refreshAllData();
-  }, [auth.modo, refreshAllData]);
+  }, [auth.modo]); // Solo depende de auth.modo
 
   const handleLogin = useCallback(async (tipo) => {
     if (!codigoEscaneado.trim()) { setMensajeError('Ingrese un código'); return; }

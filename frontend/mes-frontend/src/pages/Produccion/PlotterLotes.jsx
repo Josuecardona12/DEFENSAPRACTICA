@@ -124,20 +124,27 @@ const PlotterLotes = () => {
   const cargarLotes = useCallback(async () => {
     try {
       const data = await fetchAPI(`${API_URL}/plotter/lotes`);
+      console.log('📦 Plotter lotes recibidos:', data);
       if (data && data.success) {
         setLotesPendientes(data.pendientes || []);
         const produccionFormateada = (data.enProduccion || []).map(prod => ({
-          ...prod,
+          id: prod.id,
+          loteId: prod.loteId || prod.lote_id,
+          loteCodigo: prod.loteCodigo || prod.lote_codigo,
+          maquinaId: prod.maquinaId || prod.maquina_id,
+          maquinaNombre: prod.maquinaNombre || prod.maquina_nombre,
+          cantidadTotal: prod.cantidadTotal || prod.cantidad_total || 0,
+          cantidadProcesada: prod.cantidadProcesada || prod.cantidad_procesada || 0,
+          fechaInicio: prod.fechaInicio || prod.fecha_inicio,
+          estado: prod.estado,
+          supervisorNombre: prod.supervisorNombre || prod.supervisor_nombre,
+          operadorNombre: prod.operadorNombre || prod.operador_nombre,
           tiempoTranscurrido: prod.tiempoTranscurrido || 0,
           progreso: prod.progreso || 0,
           tiempoFormateado: formatTiempo(prod.tiempoTranscurrido || 0),
           ultimaActualizacion: Date.now()
         }));
         setProduccionActiva(produccionFormateada);
-        
-        produccionFormateada.forEach(prod => {
-          lastTimestampRef.current[prod.id] = Date.now();
-        });
       }
     } catch (error) {
       console.error('Error cargando lotes:', error);
@@ -146,7 +153,6 @@ const PlotterLotes = () => {
     }
   }, [fetchAPI, formatTiempo]);
 
-  // ===== CARGAR OPERADORES DESDE LA BD (sin datos falsos) =====
   const cargarOperadores = useCallback(async () => {
     try {
       const data = await fetchAPI(`${API_URL}/plotter/operadores`);
@@ -157,7 +163,6 @@ const PlotterLotes = () => {
     }
   }, [fetchAPI]);
 
-  // ===== CARGAR SUPERVISORES DESDE LA BD (sin datos falsos) =====
   const cargarSupervisores = useCallback(async () => {
     try {
       const data = await fetchAPI(`${API_URL}/plotter/supervisores`);
@@ -186,7 +191,6 @@ const PlotterLotes = () => {
     }
   }, [fetchAPI]);
 
-  // ===== VALIDAR CARNET DE SUPERVISOR DESDE LA BD =====
   const validarCarnetSupervisor = useCallback(async (carnet) => {
     try {
       const response = await fetch(`${API_URL}/plotter/supervisor/login`, {
@@ -222,8 +226,6 @@ const PlotterLotes = () => {
 
   const updateTiempoReal = useCallback(() => {
     const ahora = Date.now();
-    let hayCambios = false;
-    
     setProduccionActiva(prev => prev.map(prod => {
       const inicio = new Date(prod.fechaInicio).getTime();
       const segundosTranscurridos = Math.max(0, Math.floor((ahora - inicio) / 1000));
@@ -232,22 +234,15 @@ const PlotterLotes = () => {
       const horasTranscurridas = segundosTranscurridos / 3600;
       const cantidadProcesadaCalculada = Math.min(prod.cantidadTotal, Math.floor(horasTranscurridas * velocidad));
       const progresoCalculado = prod.cantidadTotal > 0 ? (cantidadProcesadaCalculada / prod.cantidadTotal) * 100 : 0;
-      const nuevoProgreso = Math.min(100, Math.max(0, progresoCalculado));
-      
-      if (Math.abs(prod.progreso - nuevoProgreso) > 0.01 || prod.tiempoTranscurrido !== segundosTranscurridos) {
-        hayCambios = true;
-      }
-      
       return {
         ...prod,
         cantidadProcesada: cantidadProcesadaCalculada,
-        progreso: nuevoProgreso,
+        progreso: Math.min(100, Math.max(0, progresoCalculado)),
         tiempoTranscurrido: segundosTranscurridos,
         tiempoFormateado: formatTiempo(segundosTranscurridos),
         ultimaActualizacion: ahora
       };
     }));
-    
     animationFrameRef.current = requestAnimationFrame(() => updateTiempoReal());
   }, [maquinas, formatTiempo]);
 
@@ -255,7 +250,6 @@ const PlotterLotes = () => {
     if (produccionActiva.length > 0 && animationFrameRef.current === null) {
       animationFrameRef.current = requestAnimationFrame(() => updateTiempoReal());
     }
-    
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
@@ -264,6 +258,7 @@ const PlotterLotes = () => {
     };
   }, [produccionActiva.length, updateTiempoReal]);
 
+  // ===== WEBSOCKET CORREGIDO =====
   useEffect(() => {
     if (auth.modo === 'login') return;
 
@@ -276,26 +271,58 @@ const PlotterLotes = () => {
         const ws = new WebSocket(WS_URL);
         wsRef.current = ws;
 
-        ws.onopen = () => { setConectado(true); reconnectAttempts = 0; };
+        ws.onopen = () => { 
+          setConectado(true); 
+          reconnectAttempts = 0;
+          console.log('✅ WebSocket Plotter conectado');
+        };
+        
         ws.onclose = () => {
           setConectado(false);
+          console.log('🔌 WebSocket Plotter desconectado');
           if (reconnectAttempts < 10) {
-            reconnectTimer = setTimeout(() => { reconnectAttempts++; connectWS(); }, 5000);
+            reconnectTimer = setTimeout(() => { 
+              reconnectAttempts++; 
+              connectWS(); 
+            }, 5000);
           }
         };
-        ws.onerror = () => setConectado(false);
+        
+        ws.onerror = (error) => { 
+          console.error('❌ WebSocket Plotter error:', error);
+          setConectado(false); 
+        };
+        
         ws.onmessage = async (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.type === 'LOTE_ASIGNADO_PLOTTER' || 
-                data.type === 'PRODUCCION_FINALIZADA_PLOTTER' ||
-                data.type === 'NUEVO_LOTE_PLOTTER') {
+            console.log('📡 WebSocket Plotter recibió:', data.type, data.data);
+            
+            if (data.type === 'LOTE_ASIGNADO_PLOTTER') {
+              console.log('✅ Lote asignado a Plotter:', data.data);
               await refreshAllData();
-              mostrarNotificacion(`🔄 ${data.type.replace(/_/g, ' ')}`, 'info');
+              mostrarNotificacion(`📦 Lote asignado a máquina`, 'success');
             }
-          } catch (error) { console.error('Error WebSocket:', error); }
+            
+            if (data.type === 'PRODUCCION_FINALIZADA') {
+              console.log('✅ Producción finalizada:', data.data);
+              if (data.data.tipo === 'Plotter') {
+                await refreshAllData();
+                mostrarNotificacion(`✅ Lote finalizado y enviado a Calidad`, 'success');
+              }
+            }
+            
+            if (data.type === 'MOVIMIENTO_LOTE') {
+              console.log('🔄 Movimiento de lote detectado:', data.data);
+              await refreshAllData();
+            }
+          } catch (error) { 
+            console.error('Error WebSocket:', error); 
+          }
         };
-      } catch (error) { console.error('Error creando WebSocket:', error); }
+      } catch (error) { 
+        console.error('Error creando WebSocket:', error); 
+      }
     };
 
     connectWS();
@@ -305,6 +332,7 @@ const PlotterLotes = () => {
     };
   }, [auth.modo, refreshAllData, mostrarNotificacion]);
 
+  // Timer para refrescar datos periódicamente
   useEffect(() => {
     if (auth.modo !== 'login') {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -321,7 +349,6 @@ const PlotterLotes = () => {
     return () => clearInterval(reloj);
   }, []);
 
-  // ===== LOGIN - VALIDA CONTRA LA BD =====
   const handleLogin = useCallback(async (tipo) => {
     if (!codigoEscaneado.trim()) {
       setMensajeError('Ingrese un código');
@@ -381,18 +408,22 @@ const PlotterLotes = () => {
       const enProduccion = produccionActiva.find(p => p.loteCodigo === codigo);
       const pendiente = lotesPendientes.find(l => l.codigo === codigo);
       
+      console.log('🔍 Lote escaneado:', codigo);
+      console.log('En producción:', enProduccion);
+      console.log('Pendiente:', pendiente);
+      
       if (enProduccion) {
         setLoteDetalle(enProduccion);
         setAccionValidacion('finalizar');
         setModalValidarSupervisor(true);
         setCarnetSupervisor('');
-        mostrarNotificacion(`🔐 Escanee su carnet de supervisor para FINALIZAR el lote ${codigo}`, 'info');
+        mostrarNotificacion(`🔐 Escaneé su carnet de supervisor para FINALIZAR el lote ${codigo}`, 'info');
       } else if (pendiente) {
         setLoteEscaneadoObj(pendiente);
         setAccionValidacion('asignar');
         setModalValidarSupervisor(true);
         setCarnetSupervisor('');
-        mostrarNotificacion(`🔐 Escanee su carnet de supervisor para ASIGNAR el lote ${codigo}`, 'info');
+        mostrarNotificacion(`🔐 Escaneé su carnet de supervisor para ASIGNAR el lote ${codigo}`, 'info');
       } else {
         mostrarNotificacion(`❌ Lote ${codigo} no está pendiente ni en producción`, 'error');
       }
@@ -460,6 +491,8 @@ const PlotterLotes = () => {
         observaciones
       };
 
+      console.log('📤 Asignando lote:', payload);
+
       const response = await fetch(`${API_URL}/plotter/asignar-lote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -469,38 +502,13 @@ const PlotterLotes = () => {
 
       if (data.success || response.ok) {
         mostrarNotificacion(`✅ Lote ${loteEscaneadoObj.codigo} asignado a ${maquinaSeleccionada.nombre}`, 'success');
-        
-        setMaquinas(prev => prev.map(m => 
-          m.id === maquinaSeleccionada.id 
-            ? { ...m, estado: 'ocupada', lote_actual: loteEscaneadoObj.codigo, operador_asignado: operadorSeleccionado ? parseInt(operadorSeleccionado) : null }
-            : m
-        ));
-        
-        setLotesPendientes(prev => prev.filter(l => l.id !== loteEscaneadoObj.id));
-        
-        const nuevaProduccion = {
-          id: Date.now(),
-          loteId: loteEscaneadoObj.id,
-          loteCodigo: loteEscaneadoObj.codigo,
-          maquinaId: maquinaSeleccionada.id,
-          maquinaNombre: maquinaSeleccionada.nombre,
-          cantidadTotal: loteEscaneadoObj.cantidad || 100,
-          cantidadProcesada: 0,
-          fechaInicio: new Date().toISOString(),
-          estado: 'en_proceso',
-          supervisorNombre: auth.usuario.nombre,
-          operadorNombre: operadores.find(o => o.id === parseInt(operadorSeleccionado))?.nombre || null,
-          tiempoTranscurrido: 0,
-          progreso: 0
-        };
-        setProduccionActiva(prev => [...prev, nuevaProduccion]);
+        await refreshAllData();
         
         setModalAsignar(false);
         setLoteEscaneadoObj(null);
         setMaquinaSeleccionada(null);
         setOperadorSeleccionado('');
         setObservaciones('');
-        await refreshAllData();
       } else {
         mostrarNotificacion(`❌ ${data.error || 'Error al asignar lote'}`, 'error');
       }
@@ -510,14 +518,14 @@ const PlotterLotes = () => {
     } finally {
       setLoading(false);
     }
-  }, [loteEscaneadoObj, maquinaSeleccionada, auth.usuario, operadorSeleccionado, observaciones, mostrarNotificacion, refreshAllData, operadores]);
+  }, [loteEscaneadoObj, maquinaSeleccionada, auth.usuario, operadorSeleccionado, observaciones, mostrarNotificacion, refreshAllData]);
 
   const finalizarLote = useCallback(async () => {
     if (!loteFinalizar) return;
 
     setLoading(true);
     try {
-      const cantidadProcesada = loteFinalizar.cantidadProcesada || 0;
+      const cantidadProcesada = loteFinalizar.cantidadProcesada || loteFinalizar.cantidadTotal;
       const cantidadTotal = loteFinalizar.cantidadTotal || 0;
       const eficienciaCalculada = cantidadTotal > 0 
         ? Math.min(100, Math.max(70, Math.floor((cantidadProcesada / cantidadTotal) * 100)))
@@ -526,15 +534,19 @@ const PlotterLotes = () => {
       const tiempoTotal = loteFinalizar.tiempoTranscurrido || 
         Math.floor((Date.now() - new Date(loteFinalizar.fechaInicio).getTime()) / 1000);
 
+      const payload = {
+        cantidadFinal: cantidadProcesada,
+        eficiencia: eficienciaCalculada,
+        areaDestino: 'Calidad',
+        tiempoTotal: tiempoTotal
+      };
+
+      console.log('📤 Finalizando lote:', loteFinalizar.id, payload);
+
       const response = await fetch(`${API_URL}/plotter/finalizar-produccion/${loteFinalizar.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cantidadFinal: cantidadProcesada,
-          eficiencia: eficienciaCalculada,
-          areaDestino: 'Calidad',
-          tiempoTotal: tiempoTotal
-        })
+        body: JSON.stringify(payload)
       });
       const data = await response.json();
 
@@ -543,13 +555,6 @@ const PlotterLotes = () => {
         mostrarNotificacion(`✅ Lote ${loteFinalizar.loteCodigo} FINALIZADO y enviado a CALIDAD`, 'success');
         mostrarNotificacion(`📊 Tiempo: ${tiempoFormateado} | Eficiencia: ${eficienciaCalculada}%`, 'info');
         
-        setMaquinas(prev => prev.map(m => 
-          m.id === loteFinalizar.maquinaId 
-            ? { ...m, estado: 'disponible', lote_actual: null, operador_asignado: null }
-            : m
-        ));
-        
-        setProduccionActiva(prev => prev.filter(p => p.id !== loteFinalizar.id));
         setModalFinalizar(false);
         setLoteFinalizar(null);
         setModalDetalleLote(false);
@@ -672,10 +677,10 @@ const PlotterLotes = () => {
         <div className="header-center">
           <div className="user-card">
             <div className="user-avatar" style={{ background: auth.usuario?.color || '#3b82f6' }}>
-              {auth.usuario?.avatar || auth.usuario?.nombre?.charAt(0)}
+              {auth.usuario?.avatar || auth.usuario?.nombre?.charAt(0) || 'U'}
             </div>
             <div>
-              <div className="user-name">{auth.usuario?.nombre}</div>
+              <div className="user-name">{auth.usuario?.nombre || 'Usuario'}</div>
               <div className="user-role">{auth.rol === 'supervisor' ? 'SUPERVISOR PLOTTER' : 'OPERADOR PLOTTER'}</div>
             </div>
           </div>
@@ -690,14 +695,14 @@ const PlotterLotes = () => {
             {new Date().getHours() >= 6 && new Date().getHours() < 14 ? '🌅 Matutino' :
              new Date().getHours() >= 14 && new Date().getHours() < 22 ? '☀️ Vespertino' : '🌙 Nocturno'}
           </div>
-          <button className="btn-icon" onClick={() => setModoOscuro(!modoOscuro)}>
+          <button className="btn-icon" onClick={() => setModoOscuro(!modoOscuro)} title="Modo oscuro/claro">
             {modoOscuro ? '☀️' : '🌙'}
           </button>
-          <button className="btn-icon" onClick={() => setVistaCompacta(!vistaCompacta)}>
+          <button className="btn-icon" onClick={() => setVistaCompacta(!vistaCompacta)} title="Vista compacta">
             {vistaCompacta ? '🔍' : '👁️'}
           </button>
-          <button className="btn-icon" onClick={refreshAllData}>⟳</button>
-          <button className="btn-icon logout" onClick={handleLogout}>🚪</button>
+          <button className="btn-icon" onClick={refreshAllData} title="Actualizar">⟳</button>
+          <button className="btn-icon logout" onClick={handleLogout} title="Cerrar sesión">🚪</button>
         </div>
       </header>
 
@@ -741,23 +746,13 @@ const PlotterLotes = () => {
         </div>
         <div className="kpi-card">
           <div className="kpi-icon">📦</div>
-          <div className="kpi-value">{estadisticas.produccionHoy?.toLocaleString() || 0}</div>
-          <div className="kpi-label">Producción Hoy (pz)</div>
+          <div className="kpi-value">{produccionActiva.length}</div>
+          <div className="kpi-label">Lotes en Proceso</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-icon">⚡</div>
           <div className="kpi-value">{estadisticas.eficienciaPromedio || 85}%</div>
           <div className="kpi-label">Eficiencia Promedio</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon">📋</div>
-          <div className="kpi-value">{produccionActiva.length}</div>
-          <div className="kpi-label">Lotes en Proceso</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon">✅</div>
-          <div className="kpi-value">{estadisticas.lotesCompletadosHoy || 0}</div>
-          <div className="kpi-label">Lotes Completados Hoy</div>
         </div>
       </div>
 
@@ -779,11 +774,6 @@ const PlotterLotes = () => {
         <div className="search-box">
           <input type="text" placeholder="🔍 Buscar máquina..." value={busquedaMaquina} onChange={(e) => setBusquedaMaquina(e.target.value)} />
         </div>
-      </div>
-
-      <div className="lotes-tabs">
-        <button className="lotes-tab-btn active">📋 Buzón de Pendientes ({lotesPendientes.length})</button>
-        <button className="lotes-tab-btn">⚙️ En Proceso ({produccionActiva.length})</button>
       </div>
 
       <div className="section-title">
@@ -818,7 +808,7 @@ const PlotterLotes = () => {
                 
                 <div className="card-stats">
                   <div className="stat"><span>🌡️</span><span>{maquina.temperatura || 42}°C</span></div>
-                  <div className="stat"><span>⚡</span><span>{maquina.velocidad} pz/h</span></div>
+                  <div className="stat"><span>⚡</span><span>{maquina.velocidad || 1800} pz/h</span></div>
                   <div className="stat"><span>📊</span><span>{maquina.eficiencia || 92}%</span></div>
                   <div className="stat"><span>💧</span><span>{maquina.tinta || 85}%</span></div>
                 </div>
@@ -864,6 +854,7 @@ const PlotterLotes = () => {
         <div className="empty-state">
           <span>📭</span>
           <p>No hay lotes pendientes en el área de Plotter</p>
+          <small>Escanea un lote para asignarlo a una máquina</small>
         </div>
       ) : (
         <div className="lotes-grid">
@@ -889,7 +880,7 @@ const PlotterLotes = () => {
         </div>
       )}
 
-      {/* Modales... (se mantienen igual) */}
+      {/* Modal Validar Supervisor */}
       {modalValidarSupervisor && (
         <div className="modal-overlay" onClick={() => setModalValidarSupervisor(false)}>
           <div className="modal-container" onClick={e => e.stopPropagation()}>
@@ -925,6 +916,7 @@ const PlotterLotes = () => {
         </div>
       )}
 
+      {/* Modal Asignar */}
       {modalAsignar && loteEscaneadoObj && (
         <div className="modal-overlay" onClick={() => setModalAsignar(false)}>
           <div className="modal-container" onClick={e => e.stopPropagation()}>
@@ -971,41 +963,7 @@ const PlotterLotes = () => {
         </div>
       )}
 
-      {modalDetalleLote && loteDetalle && (
-        <div className="modal-overlay" onClick={() => setModalDetalleLote(false)}>
-          <div className="modal-container" onClick={e => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setModalDetalleLote(false)}>✕</button>
-            <h2>📋 Detalle del Lote en Producción</h2>
-            <div className="lote-info-modal">
-              <p><strong>📦 Lote:</strong> {loteDetalle.loteCodigo}</p>
-              <p><strong>🖨️ Máquina:</strong> {loteDetalle.maquinaNombre}</p>
-              <p><strong>📊 Progreso:</strong> {Math.round(loteDetalle.progreso || 0)}%</p>
-              <p><strong>⏱️ Tiempo:</strong> {formatTiempo(loteDetalle.tiempoTranscurrido || 0)}</p>
-              <p><strong>📦 Cantidad:</strong> {Math.round(loteDetalle.cantidadProcesada || 0)} / {loteDetalle.cantidadTotal} pz</p>
-            </div>
-            <div className="progress-section">
-              <div className="progress-label">
-                <span>Progreso de producción</span>
-                <span className="progress-percent">{Math.round(loteDetalle.progreso || 0)}%</span>
-              </div>
-              <div className="progress-bar">
-                <div className="progress-fill" style={{ width: `${loteDetalle.progreso || 0}%`, background: '#3b82f6' }} />
-              </div>
-            </div>
-            <div className="modal-actions">
-              <button className="btn-secondary" onClick={() => setModalDetalleLote(false)}>Cerrar</button>
-              <button className="btn-primary" onClick={() => {
-                setLoteFinalizar(loteDetalle);
-                setModalFinalizar(true);
-                setModalDetalleLote(false);
-              }}>
-                ✅ Finalizar Lote y Enviar a Calidad
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      {/* Modal Finalizar */}
       {modalFinalizar && loteFinalizar && (
         <div className="modal-overlay" onClick={() => setModalFinalizar(false)}>
           <div className="modal-container" onClick={e => e.stopPropagation()}>
@@ -1026,6 +984,7 @@ const PlotterLotes = () => {
         </div>
       )}
 
+      {/* Modal Historial */}
       {modalHistorial && maquinaHistorial && (
         <div className="modal-overlay" onClick={() => setModalHistorial(false)}>
           <div className="modal-container modal-lg" onClick={e => e.stopPropagation()}>
@@ -1034,7 +993,7 @@ const PlotterLotes = () => {
             <div className="historial-resumen">
               <div className="resumen-item">
                 <span>📦 Total producido:</span>
-                <strong>{historialMaquina.reduce((acc, p) => acc + (p.cantidadProcesada || 0), 0).toLocaleString()} pz</strong>
+                <strong>{historialMaquina.reduce((acc, p) => acc + (p.cantidad_procesada || 0), 0).toLocaleString()} pz</strong>
               </div>
               <div className="resumen-item">
                 <span>🔄 Lotes procesados:</span>
@@ -1066,16 +1025,16 @@ const PlotterLotes = () => {
                   <tbody>
                     {historialMaquina.map(prod => (
                       <tr key={prod.id}>
-                        <td><strong>{prod.loteCodigo}</strong></td>
-                        <td>{Math.round(prod.cantidadProcesada)}/{prod.cantidadTotal}</td>
-                        <td>{formatFecha(prod.fechaInicio)}</td>
-                        <td>{formatFecha(prod.fechaFin)}</td>
-                        <td>{formatTiempo(prod.tiempoTotal)}</td>
+                        <td><strong>{prod.lote_codigo}</strong></td>
+                        <td>{Math.round(prod.cantidad_procesada)}/{prod.cantidad_total}</td>
+                        <td>{formatFecha(prod.fecha_inicio)}</td>
+                        <td>{formatFecha(prod.fecha_fin)}</td>
+                        <td>{formatTiempo(prod.tiempo_total)}</td>
                         <td className={prod.eficiencia > 90 ? 'alta' : prod.eficiencia > 70 ? 'media' : 'baja'}>
                           {prod.eficiencia || 0}%
                         </td>
-                        <td>{prod.supervisorNombre || '-'}</td>
-                        <td>{prod.operadorNombre || '-'}</td>
+                        <td>{prod.supervisor_nombre || '-'}</td>
+                        <td>{prod.operador_nombre || '-'}</td>
                         <td><span className="destino-badge">{prod.destino || 'Calidad'}</span></td>
                       </tr>
                     ))}
