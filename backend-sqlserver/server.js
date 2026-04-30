@@ -926,6 +926,225 @@ app.get('/api/areas/:nombre/historial', async (req, res) => {
         res.json({ success: false, error: error.message });
     }
 });
+// ============================================
+// MICELANIOS (MISCELÁNEOS)
+// ============================================
+
+// Login para Micelanios
+app.post('/api/micelanios/supervisor/login', async (req, res) => {
+    const e = await loginEmpleado(req.body.codigo, 'supervisor', 'micelanios');
+    if (!e) return res.status(401).json({ success: false, message: 'Código inválido' });
+    res.json({ success: true, supervisor: e });
+});
+
+app.post('/api/micelanios/operador/login', async (req, res) => {
+    const e = await loginEmpleado(req.body.codigo, 'operador', 'micelanios');
+    if (!e) return res.status(401).json({ success: false, message: 'Código inválido' });
+    res.json({ success: true, operador: e });
+});
+
+// Obtener lotes de Micelanios
+app.get('/api/micelanios/lotes', async (req, res) => {
+    await connectDB();
+    try {
+        const pendientes = await pool.request().query(`
+            SELECT l.*, 'pendiente' AS status 
+            FROM lotes l 
+            WHERE l.area_actual = 'Micelanios' 
+            AND l.estado IN ('pendiente','en_proceso') 
+            AND l.id NOT IN (SELECT lote_id FROM produccion_unificada WHERE estado = 'en_proceso')
+        `);
+        
+        const enProd = await pool.request().query(`
+            SELECT p.*, 'produccion' AS status 
+            FROM produccion_unificada p 
+            WHERE p.estado = 'en_proceso'
+        `);
+        
+        res.json({ 
+            success: true, 
+            pendientes: pendientes.recordset, 
+            enProduccion: enProd.recordset 
+        });
+    } catch (error) {
+        console.error('Error lotes micelanios:', error);
+        res.json({ success: true, pendientes: [], enProduccion: [] });
+    }
+});
+
+// Lotes pendientes
+app.get('/api/micelanios/lotes-pendientes', async (req, res) => {
+    await connectDB();
+    try {
+        const r = await pool.request().query(`
+            SELECT l.* FROM lotes l 
+            WHERE l.area_actual = 'Micelanios' AND l.estado = 'pendiente'
+        `);
+        res.json(r.recordset);
+    } catch (error) {
+        res.json([]);
+    }
+});
+
+// Producción activa
+app.get('/api/micelanios/produccion-activa', async (req, res) => {
+    await connectDB();
+    try {
+        const r = await pool.request().query(`
+            SELECT * FROM produccion_unificada WHERE estado = 'en_proceso'
+        `);
+        res.json(r.recordset);
+    } catch (error) {
+        res.json([]);
+    }
+});
+
+// Operadores y supervisores
+app.get('/api/micelanios/operadores', async (req, res) => { 
+    await connectDB(); 
+    res.json(await getEmpleados('micelanios', 'operador')); 
+});
+
+app.get('/api/micelanios/supervisores', async (req, res) => { 
+    await connectDB(); 
+    res.json(await getEmpleados('micelanios', 'supervisor')); 
+});
+
+// Estadísticas
+app.get('/api/micelanios/estadisticas', async (req, res) => {
+    await connectDB();
+    try {
+        const activas = await pool.request().query(`
+            SELECT COUNT(*) AS v FROM maquinas_unificadas 
+            WHERE tipo='Micelanios' AND estado='ocupada'
+        `);
+        const disponibles = await pool.request().query(`
+            SELECT COUNT(*) AS v FROM maquinas_unificadas 
+            WHERE tipo='Micelanios' AND estado='disponible'
+        `);
+        const enProceso = await pool.request().query(`
+            SELECT COUNT(*) AS v FROM produccion_unificada WHERE estado='en_proceso'
+        `);
+        res.json({ 
+            maquinasActivas: activas.recordset[0].v, 
+            maquinasDisponibles: disponibles.recordset[0].v, 
+            lotesEnProceso: enProceso.recordset[0].v 
+        });
+    } catch (error) {
+        res.json({ maquinasActivas: 0, maquinasDisponibles: 0, lotesEnProceso: 0 });
+    }
+});
+
+// Crear/registrar lote en Micelanios
+app.post('/api/micelanios/lotes', async (req, res) => {
+    const { codigo, producto, cliente, cantidad, prioridad, areaActual, operadorNombre } = req.body;
+    await connectDB();
+    try {
+        const exists = await pool.request()
+            .input('c', sql.VarChar, codigo.toUpperCase())
+            .query(`SELECT id FROM lotes WHERE codigo = @c`);
+        
+        if (exists.recordset.length > 0) {
+            return res.json({ mensaje: 'Lote ya existe', success: false });
+        }
+        
+        const r = await pool.request()
+            .input('c', sql.VarChar, codigo.toUpperCase())
+            .input('p', sql.VarChar, producto || 'Pendiente')
+            .input('cl', sql.VarChar, cliente || 'Pendiente')
+            .input('cant', sql.Int, cantidad || 100)
+            .input('pri', sql.VarChar, prioridad || 'media')
+            .input('area', sql.VarChar, areaActual || 'Micelanios')
+            .query(`INSERT INTO lotes (codigo, producto, cliente, cantidad, prioridad, area_actual, estado, fecha_inicio) 
+                    OUTPUT INSERTED.id 
+                    VALUES (@c, @p, @cl, @cant, @pri, @area, 'pendiente', GETDATE())`);
+        
+        await registrarMovimiento(
+            r.recordset[0].id, 
+            codigo, 
+            null, 
+            areaActual || 'Micelanios', 
+            operadorNombre || 'Sistema',
+            false, 
+            'creacion'
+        );
+        
+        broadcast('NUEVO_LOTE', { lote: codigo, id: r.recordset[0].id, area: 'Micelanios' });
+        broadcast('NUEVO_LOTE_MICELANIOS', { lote: codigo, id: r.recordset[0].id });
+        
+        res.json({ success: true, id: r.recordset[0].id });
+    } catch (error) {
+        console.error('Error creando lote:', error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// Asignar lote a máquina
+app.post('/api/micelanios/asignar-lote', async (req, res) => {
+    const { loteId, loteCodigo, maquinaId, maquinaNombre, supervisorId, supervisorNombre, operadorId } = req.body;
+    await connectDB();
+    try {
+        const loteInfo = await pool.request()
+            .input('id', sql.Int, loteId)
+            .query(`SELECT cantidad, area_actual FROM lotes WHERE id = @id`);
+        
+        await pool.request()
+            .input('mid', sql.Int, maquinaId)
+            .input('sid', sql.Int, supervisorId)
+            .input('oid', sql.Int, operadorId || null)
+            .query(`UPDATE maquinas_unificadas SET estado = 'ocupada', supervisor_id = @sid, operador_id = @oid WHERE id = @mid`);
+        
+        await pool.request()
+            .input('lid', sql.Int, loteId)
+            .query(`UPDATE lotes SET estado = 'en_proceso', area_actual = 'Micelanios' WHERE id = @lid`);
+        
+        await pool.request()
+            .input('lid', sql.Int, loteId)
+            .input('lc', sql.VarChar, loteCodigo)
+            .input('mid', sql.Int, maquinaId)
+            .input('mn', sql.VarChar, maquinaNombre)
+            .input('sid', sql.Int, supervisorId)
+            .input('sn', sql.VarChar, supervisorNombre)
+            .input('oid', sql.Int, operadorId || null)
+            .input('ct', sql.Int, loteInfo.recordset[0]?.cantidad || 0)
+            .query(`INSERT INTO produccion_unificada (lote_id, lote_codigo, maquina_id, maquina_nombre, supervisor_id, supervisor_nombre, operador_id, cantidad_total, fecha_inicio, estado) 
+                    VALUES (@lid, @lc, @mid, @mn, @sid, @sn, @oid, @ct, GETDATE(), 'en_proceso')`);
+        
+        await registrarMovimiento(
+            loteId, 
+            loteCodigo, 
+            loteInfo.recordset[0]?.area_actual, 
+            'Micelanios', 
+            supervisorNombre, 
+            false, 
+            'asignacion_produccion'
+        );
+        
+        broadcast('LOTE_ASIGNADO_MICELANIOS', { lote: loteCodigo, maquina: maquinaNombre });
+        res.json({ success: true });
+    } catch (error) {
+        console.error('Error asignando lote:', error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// Finalizar producción
+app.put('/api/micelanios/finalizar-produccion/:id', async (req, res) => {
+    await finalizarProduccion(req, res, 'Micelanios');
+});
+
+// Historial de máquina
+app.get('/api/micelanios/produccion-maquina/:id', async (req, res) => {
+    await connectDB();
+    try {
+        const r = await pool.request()
+            .input('id', sql.Int, req.params.id)
+            .query(`SELECT * FROM produccion_unificada WHERE maquina_id = @id ORDER BY fecha_inicio DESC`);
+        res.json(r.recordset);
+    } catch (error) {
+        res.json([]);
+    }
+});
 
 // ============================================
 // INICIO DEL SERVIDOR
