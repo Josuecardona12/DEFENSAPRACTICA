@@ -2,18 +2,15 @@ import React, {
   useState, useEffect, useRef, useCallback, useMemo, memo, useReducer 
 } from 'react';
 import './ReporteRH.css';
-import { useWebSocket } from '../../context/WebSocketContext';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 
 // ============================================
-// CONFIGURACIÓN GLOBAL
+// CONFIGURACIÓN GLOBAL DEMO
 // ============================================
 const CONFIG = {
-  API_URL: 'http://localhost:5001/api',
-  WS_URL: 'ws://localhost:5002',
   AUTO_REFRESH_INTERVAL: 30000,
   NOTIFICATION_DURATION: 3500,
   ANIMATION_DURATION: 300,
@@ -40,7 +37,7 @@ const AREAS_SALIDA = Object.freeze([
 ]);
 
 // ============================================
-// MOTIVOS DE INGRESO (PRIORIZADOS)
+// MOTIVOS DE INGRESO (COMPLETOS)
 // ============================================
 const MOTIVOS_INGRESO_BASE = [
   'D4-1 - Color Incorrecto', 'D11 - Error de Impresión', 'P9 - Problema de Tono',
@@ -77,15 +74,137 @@ const MOTIVOS_INGRESO_BASE = [
   'O3 - Extraviado en Sorteo', 'O4 - Extraviado en Muestra',
   'O5 - Extraviado en Empaque', 'O7 - Error de Mercadeo', 'O8 - Extraviado en Logística',
   'SU1 - Tela con Barre', 'SU2 - Tela con Pliegues', 'SU3 - Tela Luida',
-  'SU4 - Tela Contaminada', 'SU5 - Encogimiento', 'SU6 - Dañado en Corte'
+  'SU4 - Tela Contaminada', 'SU5 - Encogimiento', 'SU6 - Dañado en Corte',
+  // Motivos adicionales
+  'REP - Reposición de Material', 'CAL - Control de Calidad', 'DEV - Devolución Cliente',
+  'AJU - Ajuste de Producción', 'VER - Verificación Técnica', 'INS - Inspección Especial'
 ];
 
 const MOTIVOS_SALIDA = Object.freeze([
-  'Asignación a producción', 'Proceso completado', 'Revisión de calidad', 'Espera de materiales'
+  'Asignación a producción', 'Proceso completado', 'Revisión de calidad', 
+  'Espera de materiales', 'Devolución a almacén', 'Reasignación de prioridad',
+  'Espera de aprobación', 'Control de calidad final'
 ]);
 
 // ============================================
-// TIPOS DE ACCIÓN PARA REDUCER
+// OPERADORES DEMO
+// ============================================
+const OPERADORES_DEMO = [
+  { id: 1, codigo: 'RH001', nombre: 'Carlos Mendoza', turno: 'Matutino', color: '#3b82f6', avatar: '👨‍💼', email: 'carlos.mendoza@demo.com' },
+  { id: 2, codigo: 'RH002', nombre: 'Ana Rodríguez', turno: 'Matutino', color: '#ec4899', avatar: '👩‍💼', email: 'ana.rodriguez@demo.com' },
+  { id: 3, codigo: 'RH003', nombre: 'Luis Fernández', turno: 'Vespertino', color: '#f59e0b', avatar: '👨‍💻', email: 'luis.fernandez@demo.com' },
+  { id: 4, codigo: 'RH004', nombre: 'María Torres', turno: 'Vespertino', color: '#10b981', avatar: '👩‍🔧', email: 'maria.torres@demo.com' },
+  { id: 5, codigo: 'RH005', nombre: 'Jorge Ramírez', turno: 'Nocturno', color: '#8b5cf6', avatar: '👨‍🔧', email: 'jorge.ramirez@demo.com' }
+];
+
+// ============================================
+// DATOS MOCK COMPLETOS
+// ============================================
+const generarLotesEnEsperaDemo = () => {
+  const ahora = new Date();
+  const horas = [15, 25, 45, 60, 90, 120, 180, 35, 50, 70];
+  
+  const productos = [
+    'Camisetas Premium', 'Tazas Personalizadas', 'Sudaderas', 'Lonas Publicitarias',
+    'Vinilos Decorativos', 'Etiquetas Textiles', 'Polos Deportivos', 'Bolsas Ecológicas',
+    'Gorras Personalizadas', 'Mochilas Ejecutivas', 'Llaveros Promocionales', 'Calcomanías'
+  ];
+  
+  const clientes = [
+    'Gráficas del Norte', 'Publicidad Express', 'Diseños Creativos', 'Impresiones Digitales',
+    'Color Solutions', 'Packaging Pro', 'Calidad Total', 'Logística Integrada',
+    'Recepción Central', 'Diseños Modernos', 'Sublimación Total', 'Color Perfect'
+  ];
+  
+  return Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    codigo: `LOTE-${String(i + 1).padStart(3, '0')}`,
+    producto: productos[i % productos.length],
+    cliente: clientes[i % clientes.length],
+    cantidad: Math.floor(Math.random() * 500) + 50,
+    prioridad: ['alta', 'media', 'baja'][Math.floor(Math.random() * 3)],
+    fechaIngresoRH: new Date(ahora - (horas[i % horas.length] * 60 * 1000)),
+    motivoIngreso: MOTIVOS_INGRESO_BASE[i % MOTIVOS_INGRESO_BASE.length],
+    observacionesIngreso: `Observación de ingreso para lote ${String(i + 1).padStart(3, '0')}`,
+    operadorIngreso: OPERADORES_DEMO[i % OPERADORES_DEMO.length].nombre
+  }));
+};
+
+const generarHistorialDemo = () => {
+  const hoy = new Date();
+  const historial = [];
+  
+  const destinos = ['Producción', 'Diseño', 'Plotter', 'Corte', 'Sublimado', 'Calidad', 'Almacén', 'Logística'];
+  const operadores = OPERADORES_DEMO;
+  
+  for (let i = 0; i < 25; i++) {
+    const fechaIngreso = new Date(hoy - (Math.random() * 7 * 24 * 60 * 60 * 1000));
+    const tiempoEnRH = Math.floor(Math.random() * 180) + 15;
+    const fechaSalida = new Date(fechaIngreso.getTime() + (tiempoEnRH * 60 * 1000));
+    
+    historial.push({
+      id: 1000 + i,
+      codigo: `LOTE-H${String(i + 1).padStart(3, '0')}`,
+      producto: `Producto Demo ${i + 1}`,
+      cliente: `Cliente Demo ${i + 1}`,
+      cantidad: Math.floor(Math.random() * 500) + 50,
+      fechaIngresoRH: fechaIngreso,
+      fechaSalidaRH: fechaSalida,
+      tiempoEnRH: tiempoEnRH,
+      destinoSalida: destinos[i % destinos.length],
+      motivoSalida: MOTIVOS_SALIDA[i % MOTIVOS_SALIDA.length],
+      observacionesSalida: `Observación de salida para lote ${i + 1}`,
+      operadorIngreso: operadores[i % operadores.length].nombre,
+      operadorSalida: operadores[(i + 1) % operadores.length].nombre
+    });
+  }
+  
+  return historial.sort((a, b) => b.fechaSalidaRH - a.fechaSalidaRH);
+};
+
+const generarEstadisticasDemo = (lotesEnEspera, historial) => {
+  const hoy = new Date().toDateString();
+  const ingresosHoy = historial.filter(h => new Date(h.fechaIngresoRH).toDateString() === hoy).length;
+  const salidasHoy = historial.filter(h => new Date(h.fechaSalidaRH).toDateString() === hoy).length;
+  const tiempoPromedio = historial.length > 0 
+    ? Math.round(historial.reduce((sum, h) => sum + (h.tiempoEnRH || 0), 0) / historial.length)
+    : 0;
+  
+  // Estadísticas diarias (últimos 7 días)
+  const diarias = [];
+  for (let i = 6; i >= 0; i--) {
+    const fecha = new Date();
+    fecha.setDate(fecha.getDate() - i);
+    const fechaStr = fecha.toDateString();
+    diarias.push({
+      fecha: fecha,
+      ingresos: historial.filter(h => new Date(h.fechaIngresoRH).toDateString() === fechaStr).length,
+      salidas: historial.filter(h => new Date(h.fechaSalidaRH).toDateString() === fechaStr).length
+    });
+  }
+  
+  // Estadísticas por destino
+  const destinos = AREAS_SALIDA.map(area => ({
+    ...area,
+    cantidad: historial.filter(h => h.destinoSalida === area.nombre).length
+  })).filter(d => d.cantidad > 0).sort((a, b) => b.cantidad - a.cantidad);
+  
+  return {
+    estadisticas: {
+      enEspera: lotesEnEspera.length,
+      completadosHoy: historial.filter(h => new Date(h.fechaSalidaRH).toDateString() === hoy).length,
+      tiempoPromedio,
+      ingresosHoy,
+      salidasHoy,
+      totalProcesados: historial.length
+    },
+    diarias,
+    destinos
+  };
+};
+
+// ============================================
+// TIPOS DE ACCIÓN
 // ============================================
 const ACTIONS = {
   SET_LOADING: 'SET_LOADING',
@@ -100,7 +219,8 @@ const ACTIONS = {
   SET_HISTORIAL: 'SET_HISTORIAL',
   SET_ESTADISTICAS: 'SET_ESTADISTICAS',
   TOGGLE_DARK_MODE: 'TOGGLE_DARK_MODE',
-  TICK_TIMER: 'TICK_TIMER'
+  TICK_TIMER: 'TICK_TIMER',
+  SET_ULTIMA_ACTUALIZACION: 'SET_ULTIMA_ACTUALIZACION'
 };
 
 // ============================================
@@ -108,7 +228,7 @@ const ACTIONS = {
 // ============================================
 const initialState = {
   loading: true,
-  conectado: false,
+  conectado: true,
   currentTime: new Date(),
   vista: 'escaner',
   operadorActual: null,
@@ -124,11 +244,12 @@ const initialState = {
   },
   estadisticasDiarias: [],
   destinosStats: [],
-  timerTick: 0
+  timerTick: 0,
+  ultimaActualizacion: new Date()
 };
 
 // ============================================
-// REDUCER PARA ESTADO GLOBAL
+// REDUCER
 // ============================================
 const appReducer = (state, action) => {
   switch (action.type) {
@@ -159,9 +280,12 @@ const appReducer = (state, action) => {
         destinosStats: action.payload.destinos || []
       };
     case ACTIONS.TOGGLE_DARK_MODE:
+      localStorage.setItem('rhModoOscuroDemo', !state.modoOscuro);
       return { ...state, modoOscuro: !state.modoOscuro };
     case ACTIONS.TICK_TIMER:
       return { ...state, timerTick: state.timerTick + 1 };
+    case ACTIONS.SET_ULTIMA_ACTUALIZACION:
+      return { ...state, ultimaActualizacion: action.payload };
     default:
       return state;
   }
@@ -182,12 +306,13 @@ const ToastNotification = memo(({ notification }) => {
   );
 });
 
-const StatCard = memo(({ icon, value, label }) => (
+const StatCard = memo(({ icon, value, label, sublabel }) => (
   <div className="kpi-item animate-scale-in">
     <span className="icon">{icon}</span>
     <div>
       <span className="value">{value}</span>
       <span className="label">{label}</span>
+      {sublabel && <span className="sublabel">{sublabel}</span>}
     </div>
   </div>
 ));
@@ -203,6 +328,10 @@ const useKeyboardShortcuts = (handlers) => {
         e.preventDefault();
         handlers.onSlash?.();
       }
+      if (e.ctrlKey && e.key === 'd' && handlers.onCtrlD) {
+        e.preventDefault();
+        handlers.onCtrlD?.();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -215,123 +344,6 @@ const useAutoFocus = (inputRef, dependencies = []) => {
     return () => clearTimeout(timer);
   }, dependencies);
 };
-
-// ============================================
-// SERVICIO API
-// ============================================
-const createApiService = (apiUrl, showNotification) => ({
-  async fetchLotes() {
-    try {
-      const res = await fetch(`${apiUrl}/lotes`);
-      return res.ok ? await res.json() : [];
-    } catch { return []; }
-  },
-  
-  async fetchHistorialRH() {
-    try {
-      const res = await fetch(`${apiUrl}/rh/historial`);
-      return res.ok ? await res.json() : [];
-    } catch { return []; }
-  },
-  
-  async fetchLotesEnEspera() {
-    try {
-      const res = await fetch(`${apiUrl}/rh/lotes-pendientes`);
-      return res.ok ? await res.json() : [];
-    } catch { return []; }
-  },
-  
-  async fetchEstadisticas() {
-    try {
-      const res = await fetch(`${apiUrl}/rh/estadisticas`);
-      return res.ok ? await res.json() : null;
-    } catch { return null; }
-  },
-  
-  async buscarLote(codigo) {
-    try {
-      const res = await fetch(`${apiUrl}/lotes/buscar/${codigo}`);
-      if (res.ok) return { data: await res.json(), status: 200 };
-      return { data: null, status: res.status };
-    } catch { return { data: null, status: 500 }; }
-  },
-  
-  async ingresarLote(loteId, datos, operador) {
-    try {
-      const res = await fetch(`${apiUrl}/rh/ingresar-lote`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          loteId, loteCodigo: datos.codigo,
-          operadorId: operador?.id,
-          operadorNombre: operador?.nombre,
-          motivo: datos.motivo,
-          observaciones: datos.observaciones,
-          fechaIngreso: new Date().toISOString()
-        })
-      });
-      return { ok: res.ok, data: res.ok ? await res.json() : await res.json() };
-    } catch {
-      return { ok: false, data: { error: 'Error de conexión' } };
-    }
-  },
-  
-  async crearLote(codigo, datos, operador) {
-    try {
-      const res = await fetch(`${apiUrl}/lotes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          codigo,
-          producto: datos.producto || CONFIG.DEFAULT_PRODUCT,
-          cliente: datos.cliente || CONFIG.DEFAULT_CLIENT,
-          cantidad: datos.cantidad || CONFIG.DEFAULT_QUANTITY,
-          prioridad: datos.prioridad || CONFIG.DEFAULT_PRIORITY,
-          areaActual: 'RH',
-          operadorNombre: operador?.nombre,
-          motivoIngreso: datos.motivo,
-          observacionesIngreso: datos.observaciones,
-          fechaIngresoRH: new Date().toISOString()
-        })
-      });
-      return { ok: res.ok, data: res.ok ? await res.json() : await res.json() };
-    } catch {
-      return { ok: false, data: { error: 'Error de conexión' } };
-    }
-  },
-  
-  async moverLote(loteId, areaDestino, datos, operador) {
-    try {
-      const area = AREAS_SALIDA.find(a => a.nombre === areaDestino.nombre) || areaDestino;
-      const res = await fetch(`${apiUrl}/lotes/${loteId}/mover`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          areaId: area.id, areaNombre: area.nombre, desde: 'RH',
-          operador: operador?.nombre,
-          motivo: datos.motivo, observaciones: datos.observaciones,
-          fechaSalidaRH: new Date().toISOString()
-        })
-      });
-      return { ok: res.ok, data: res.ok ? await res.json() : await res.json() };
-    } catch {
-      return { ok: false, data: { error: 'Error de conexión' } };
-    }
-  },
-  
-  async loginOperador(codigo) {
-    try {
-      const res = await fetch(`${apiUrl}/rh/operadores/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo })
-      });
-      return { ok: res.ok, data: res.ok ? await res.json() : null };
-    } catch {
-      return { ok: false, data: null };
-    }
-  }
-});
 
 // ============================================
 // UTILIDADES
@@ -354,21 +366,41 @@ const formatDate = (date) => {
   return new Date(date).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
 };
 
+const formatDateShort = (date) => {
+  if (!date) return '-';
+  return new Date(date).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
+};
+
 const calculateWaitTime = (entryDate) => {
   if (!entryDate) return 0;
   return Math.floor((Date.now() - new Date(entryDate).getTime()) / 60000);
 };
 
+const getPriorityColor = (priority) => {
+  switch(priority) {
+    case 'alta': return '#ef4444';
+    case 'media': return '#f59e0b';
+    case 'baja': return '#10b981';
+    default: return '#6b7280';
+  }
+};
+
+const getPriorityIcon = (priority) => {
+  switch(priority) {
+    case 'alta': return '🔴';
+    case 'media': return '🟡';
+    case 'baja': return '🟢';
+    default: return '⚪';
+  }
+};
+
 // ============================================
-// COMPONENTE PRINCIPAL
+// COMPONENTE PRINCIPAL - DEMO COMPLETA
 // ============================================
 const ReporteRH = () => {
-  const { connected: wsConnected, lastMessage } = useWebSocket();
-  
-  // Reducer para estado global
   const [state, dispatch] = useReducer(appReducer, initialState);
   
-  // Estados locales para UI
+  // Estados locales
   const [codigoEscaneado, setCodigoEscaneado] = useState('');
   const [loteSeleccionado, setLoteSeleccionado] = useState(null);
   const [mostrarModalSalida, setMostrarModalSalida] = useState(false);
@@ -390,21 +422,21 @@ const ReporteRH = () => {
   const [vistaCola, setVistaCola] = useState('grid');
   const [mostrarModalAgregarMotivo, setMostrarModalAgregarMotivo] = useState(false);
   const [nuevoMotivo, setNuevoMotivo] = useState('');
+  const [motivosIngresoPersonalizados, setMotivosIngresoPersonalizados] = useState([]);
   
   // Refs
-  const wsRef = useRef(null);
   const scannerInputRef = useRef(null);
   const timerIntervalRef = useRef(null);
-  const apiService = useRef(null);
 
-  // Inicializar servicio API
+  // Cargar modo oscuro guardado
   useEffect(() => {
-    apiService.current = createApiService(CONFIG.API_URL, (msg, type) => 
-      dispatch({ type: ACTIONS.SET_NOTIFICACION, payload: { mostrar: true, mensaje: msg, tipo: type } })
-    );
+    const savedDarkMode = localStorage.getItem('rhModoOscuroDemo');
+    if (savedDarkMode === 'true') {
+      dispatch({ type: ACTIONS.TOGGLE_DARK_MODE });
+    }
   }, []);
 
-  // Helpers de notificación
+  // Notificaciones
   const showNotification = useCallback((mensaje, tipo = 'info') => {
     dispatch({ type: ACTIONS.SET_NOTIFICACION, payload: { mostrar: true, mensaje, tipo } });
     setTimeout(() => {
@@ -412,39 +444,83 @@ const ReporteRH = () => {
     }, CONFIG.NOTIFICATION_DURATION);
   }, []);
 
-  // Cargar todos los datos
+  // Cargar datos demo
   const refreshAllData = useCallback(async () => {
-    if (!apiService.current) return;
-    
-    const [lotes, historial, stats] = await Promise.all([
-      apiService.current.fetchLotesEnEspera(),
-      apiService.current.fetchHistorialRH(),
-      apiService.current.fetchEstadisticas()
-    ]);
+    const lotes = generarLotesEnEsperaDemo();
+    const historial = generarHistorialDemo();
+    const stats = generarEstadisticasDemo(lotes, historial);
     
     dispatch({ type: ACTIONS.SET_LOTES_ESPERA, payload: lotes });
     dispatch({ type: ACTIONS.SET_HISTORIAL, payload: historial });
-    
-    if (stats) {
-      dispatch({ 
-        type: ACTIONS.SET_ESTADISTICAS, 
-        payload: { 
-          estadisticas: {
-            enEspera: stats.enEspera || 0,
-            completadosHoy: stats.completadosHoy || 0,
-            tiempoPromedio: stats.tiempoPromedio || 0,
-            ingresosHoy: stats.ingresosHoy || 0,
-            salidasHoy: stats.salidasHoy || 0,
-            totalProcesados: stats.totalProcesados || 0
-          },
-          diarias: stats.diarias || [],
-          destinos: stats.destinos || []
-        } 
-      });
-    }
+    dispatch({ type: ACTIONS.SET_ESTADISTICAS, payload: stats });
+    dispatch({ type: ACTIONS.SET_ULTIMA_ACTUALIZACION, payload: new Date() });
   }, []);
 
-  // Handlers de escáner
+  // Buscar lote demo
+  const buscarLoteDemo = useCallback((codigo) => {
+    let lote = state.lotesEnEspera.find(l => l.codigo === codigo);
+    if (lote) return { data: { ...lote, esNuevo: false }, status: 200 };
+    
+    lote = state.historial.find(l => l.codigo === codigo);
+    if (lote) return { data: { ...lote, esNuevo: false, yaProcesado: true }, status: 200 };
+    
+    return { data: { codigo, esNuevo: true }, status: 404 };
+  }, [state.lotesEnEspera, state.historial]);
+
+  // Simular ingreso de lote
+  const simularIngresoLote = useCallback((loteData, datosIngreso, operador) => {
+    const nuevoLote = {
+      id: Date.now(),
+      codigo: loteData.codigo,
+      producto: datosIngreso.producto || CONFIG.DEFAULT_PRODUCT,
+      cliente: datosIngreso.cliente || CONFIG.DEFAULT_CLIENT,
+      cantidad: datosIngreso.cantidad || CONFIG.DEFAULT_QUANTITY,
+      prioridad: datosIngreso.prioridad || CONFIG.DEFAULT_PRIORITY,
+      fechaIngresoRH: new Date().toISOString(),
+      motivoIngreso: datosIngreso.motivo,
+      observacionesIngreso: datosIngreso.observaciones,
+      operadorIngreso: operador?.nombre
+    };
+    
+    dispatch({ type: ACTIONS.SET_LOTES_ESPERA, payload: [nuevoLote, ...state.lotesEnEspera] });
+    
+    // Actualizar estadísticas
+    const stats = generarEstadisticasDemo([nuevoLote, ...state.lotesEnEspera], state.historial);
+    dispatch({ type: ACTIONS.SET_ESTADISTICAS, payload: stats });
+    
+    return { ok: true };
+  }, [state.lotesEnEspera, state.historial]);
+
+  // Simular salida de lote
+  const simularSalidaLote = useCallback((lote, destino, datosSalida, operador) => {
+    const nuevosLotes = state.lotesEnEspera.filter(l => l.id !== lote.id);
+    dispatch({ type: ACTIONS.SET_LOTES_ESPERA, payload: nuevosLotes });
+    
+    const registroHistorial = {
+      id: Date.now(),
+      codigo: lote.codigo,
+      producto: lote.producto,
+      cliente: lote.cliente,
+      cantidad: lote.cantidad,
+      fechaIngresoRH: lote.fechaIngresoRH,
+      fechaSalidaRH: new Date().toISOString(),
+      tiempoEnRH: calculateWaitTime(lote.fechaIngresoRH),
+      destinoSalida: destino.nombre,
+      motivoSalida: datosSalida.motivo,
+      observacionesSalida: datosSalida.observaciones,
+      operadorIngreso: lote.operadorIngreso,
+      operadorSalida: operador?.nombre
+    };
+    
+    dispatch({ type: ACTIONS.SET_HISTORIAL, payload: [registroHistorial, ...state.historial] });
+    
+    const stats = generarEstadisticasDemo(nuevosLotes, [registroHistorial, ...state.historial]);
+    dispatch({ type: ACTIONS.SET_ESTADISTICAS, payload: stats });
+    
+    return { ok: true };
+  }, [state.lotesEnEspera, state.historial]);
+
+  // Handlers principales
   const handleScan = useCallback(async () => {
     const codigo = codigoEscaneado.trim().toUpperCase();
     if (!codigo || !state.operadorActual || escaneando) return;
@@ -453,10 +529,19 @@ const ReporteRH = () => {
     setAnimacionEscaneo(true);
     setTimeout(() => setAnimacionEscaneo(false), 500);
     
-    const { data: lote, status } = await apiService.current.buscarLote(codigo);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    
+    const { data: lote, status } = buscarLoteDemo(codigo);
     
     if (status === 200) {
-      if (lote.areaActual === 'RH' && lote.estado !== 'completado') {
+      if (lote.yaProcesado) {
+        showNotification(`⚠️ Lote ${codigo} ya fue procesado anteriormente`, 'warning');
+        setCodigoEscaneado('');
+        setEscaneando(false);
+        scannerInputRef.current?.focus();
+        return;
+      }
+      if (lote.fechaIngresoRH) {
         showNotification(`⚠️ Lote ${codigo} ya está en RH`, 'warning');
         setCodigoEscaneado('');
         setEscaneando(false);
@@ -476,12 +561,13 @@ const ReporteRH = () => {
     
     setCodigoEscaneado('');
     setEscaneando(false);
-  }, [codigoEscaneado, state.operadorActual, escaneando, showNotification]);
+  }, [codigoEscaneado, state.operadorActual, escaneando, showNotification, buscarLoteDemo]);
 
   const handleConfirmIngreso = useCallback(async () => {
     if (!loteEscaneadoTemp) return;
     
     setEscaneando(true);
+    await new Promise(resolve => setTimeout(resolve, 500));
     
     const datosIngreso = {
       codigo: loteEscaneadoTemp.codigo,
@@ -493,12 +579,7 @@ const ReporteRH = () => {
       observaciones: observacionesIngreso
     };
     
-    let result;
-    if (loteEscaneadoTemp.esNuevo) {
-      result = await apiService.current.crearLote(loteEscaneadoTemp.codigo, datosIngreso, state.operadorActual);
-    } else {
-      result = await apiService.current.ingresarLote(loteEscaneadoTemp.id, datosIngreso, state.operadorActual);
-    }
+    const result = simularIngresoLote(loteEscaneadoTemp, datosIngreso, state.operadorActual);
     
     if (result.ok) {
       setMostrarModalIngreso(false);
@@ -510,20 +591,21 @@ const ReporteRH = () => {
       showNotification(`✅ Lote ${loteEscaneadoTemp.codigo} ingresado a RH`, 'exito');
       await refreshAllData();
     } else {
-      showNotification(`❌ ${result.data.error || 'Error al ingresar'}`, 'error');
+      showNotification(`❌ Error al ingresar`, 'error');
     }
     
     setEscaneando(false);
     setTimeout(() => scannerInputRef.current?.focus(), 100);
-  }, [loteEscaneadoTemp, motivoIngreso, observacionesIngreso, state.operadorActual, showNotification, refreshAllData]);
+  }, [loteEscaneadoTemp, motivoIngreso, observacionesIngreso, state.operadorActual, showNotification, refreshAllData, simularIngresoLote]);
 
   const handleConfirmSalida = useCallback(async () => {
     if (!loteSeleccionado || !state.operadorActual || !destinoSalida) return;
     
     setEscaneando(true);
+    await new Promise(resolve => setTimeout(resolve, 500));
     
     const datosSalida = { motivo: motivoSalida, observaciones: observacionesSalida };
-    const result = await apiService.current.moverLote(loteSeleccionado.id, destinoSalida, datosSalida, state.operadorActual);
+    const result = simularSalidaLote(loteSeleccionado, destinoSalida, datosSalida, state.operadorActual);
     
     if (result.ok) {
       setMostrarModalSalida(false);
@@ -531,18 +613,17 @@ const ReporteRH = () => {
       setDestinoSalida(AREAS_SALIDA[0]);
       setMotivoSalida(MOTIVOS_SALIDA[0]);
       setObservacionesSalida('');
-      setBusquedaMotivo('');
       showNotification(`✅ Lote enviado a ${destinoSalida.nombre}`, 'exito');
       await refreshAllData();
     } else {
-      showNotification(`❌ ${result.data.error || 'Error al mover'}`, 'error');
+      showNotification(`❌ Error al mover`, 'error');
     }
     
     setEscaneando(false);
     setTimeout(() => scannerInputRef.current?.focus(), 100);
-  }, [loteSeleccionado, state.operadorActual, destinoSalida, motivoSalida, observacionesSalida, showNotification, refreshAllData]);
+  }, [loteSeleccionado, state.operadorActual, destinoSalida, motivoSalida, observacionesSalida, showNotification, refreshAllData, simularSalidaLote]);
 
-  // Handlers de login - VALIDA CONTRA LA BD (Admin Panel)
+  // Login demo
   const handleLogin = useCallback(async () => {
     const codigo = state.codigoOperador.trim().toUpperCase();
     
@@ -552,27 +633,22 @@ const ReporteRH = () => {
     }
     
     setEscaneando(true);
+    await new Promise(resolve => setTimeout(resolve, 500));
     
-    try {
-      const { ok, data } = await apiService.current.loginOperador(codigo);
-      
-      if (ok && data && data.success) {
-        const operador = data.operador || data;
-        dispatch({ type: ACTIONS.SET_OPERADOR, payload: operador });
-        dispatch({ type: ACTIONS.SET_LOGIN, payload: false });
-        localStorage.setItem('operadorRH', JSON.stringify(operador));
-        showNotification(`✅ Bienvenido/a ${operador.nombre}`, 'exito');
-        await refreshAllData();
-        setTimeout(() => scannerInputRef.current?.focus(), 500);
-      } else {
-        showNotification('❌ Código de carnet inválido. Verifica en el Panel de Administración', 'error');
-      }
-    } catch (error) {
-      console.error('❌ Error login:', error);
-      showNotification('❌ Error de conexión con el servidor', 'error');
-    } finally {
-      setEscaneando(false);
+    const operador = OPERADORES_DEMO.find(op => op.codigo === codigo);
+    
+    if (operador) {
+      dispatch({ type: ACTIONS.SET_OPERADOR, payload: operador });
+      dispatch({ type: ACTIONS.SET_LOGIN, payload: false });
+      localStorage.setItem('operadorRHDemo', JSON.stringify(operador));
+      showNotification(`✅ Bienvenido/a ${operador.nombre}`, 'exito');
+      await refreshAllData();
+      setTimeout(() => scannerInputRef.current?.focus(), 500);
+    } else {
+      showNotification('❌ Código inválido. Usa: RH001, RH002, RH003, RH004, RH005', 'error');
     }
+    
+    setEscaneando(false);
   }, [state.codigoOperador, showNotification, refreshAllData]);
 
   const handleLogout = useCallback(() => {
@@ -580,11 +656,11 @@ const ReporteRH = () => {
     dispatch({ type: ACTIONS.SET_LOGIN, payload: true });
     dispatch({ type: ACTIONS.SET_LOTES_ESPERA, payload: [] });
     dispatch({ type: ACTIONS.SET_HISTORIAL, payload: [] });
-    localStorage.removeItem('operadorRH');
+    localStorage.removeItem('operadorRHDemo');
     showNotification('👋 Sesión cerrada', 'info');
   }, [showNotification]);
 
-  // Handlers de modales
+  // Modales
   const closeModalIngreso = useCallback(() => {
     setMostrarModalIngreso(false);
     setLoteEscaneadoTemp(null);
@@ -600,23 +676,28 @@ const ReporteRH = () => {
     setTimeout(() => scannerInputRef.current?.focus(), 100);
   }, []);
 
-  // Agregar nuevo motivo
+  // Agregar motivo
   const handleAgregarMotivo = useCallback(() => {
     if (!nuevoMotivo.trim()) {
       showNotification('❌ Ingrese un motivo válido', 'error');
       return;
     }
-    showNotification(`✅ Motivo "${nuevoMotivo}" agregado (demo)`, 'exito');
+    setMotivosIngresoPersonalizados(prev => [...prev, nuevoMotivo]);
+    showNotification(`✅ Motivo "${nuevoMotivo}" agregado`, 'exito');
     setMostrarModalAgregarMotivo(false);
     setNuevoMotivo('');
   }, [nuevoMotivo, showNotification]);
 
-  // Filtros memoizados
+  // Filtros
+  const todosMotivosIngreso = useMemo(() => {
+    return [...MOTIVOS_INGRESO_BASE, ...motivosIngresoPersonalizados];
+  }, [motivosIngresoPersonalizados]);
+
   const motivosIngresoFiltrados = useMemo(() => {
-    if (!busquedaMotivo) return MOTIVOS_INGRESO_BASE;
+    if (!busquedaMotivo) return todosMotivosIngreso;
     const term = busquedaMotivo.toLowerCase();
-    return MOTIVOS_INGRESO_BASE.filter(m => m.toLowerCase().includes(term));
-  }, [busquedaMotivo]);
+    return todosMotivosIngreso.filter(m => m.toLowerCase().includes(term));
+  }, [busquedaMotivo, todosMotivosIngreso]);
 
   const lotesFiltrados = useMemo(() => {
     let filtrado = state.lotesEnEspera.map(l => ({
@@ -674,6 +755,63 @@ const ReporteRH = () => {
     return filtrado.sort((a, b) => new Date(b.fechaSalidaRH) - new Date(a.fechaSalidaRH));
   }, [state.historial, filtroBusqueda, filtroFechaHistorial, filtroDestinoHistorial]);
 
+  // Exportaciones
+  const exportToExcel = useCallback(() => {
+    const data = state.vista === 'cola' ? lotesFiltrados : historialFiltrado;
+    const exportData = data.map(l => ({
+      'Código': l.codigo || '-',
+      'Producto': l.producto || '-',
+      'Cliente': l.cliente || '-',
+      'Cantidad': l.cantidad || 0,
+      'Hora Ingreso': formatHour(l.fechaIngresoRH),
+      'Tiempo en RH': formatTime(l.tiempoEnRH || calculateWaitTime(l.fechaIngresoRH)),
+      'Motivo Ingreso': l.motivoIngreso || '-',
+      'Destino': l.destinoSalida || '-',
+      'Motivo Salida': l.motivoSalida || '-',
+      'Operador Ingreso': l.operadorIngreso || '-',
+      'Operador Salida': l.operadorSalida || '-',
+      'Observaciones': l.observacionesIngreso || l.observacionesSalida || '-'
+    }));
+    
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Reporte_RH_DEMO');
+    const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    saveAs(new Blob([buffer]), `reporte_rh_demo_${new Date().toISOString().split('T')[0]}.xlsx`);
+    showNotification('📥 Excel exportado', 'exito');
+  }, [state.vista, lotesFiltrados, historialFiltrado, showNotification]);
+
+  const exportToPDF = useCallback(() => {
+    const doc = new jsPDF();
+    const hoy = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    
+    doc.setFontSize(20);
+    doc.setTextColor(59, 130, 246);
+    doc.text('REPORTE RH - CONTROL DE PERSONAL (DEMO)', 14, 20);
+    doc.setFontSize(11);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Fecha: ${hoy}`, 14, 30);
+    doc.text(`Operador: ${state.operadorActual?.nombre || 'Sistema'}`, 14, 38);
+    doc.text(`Total registros: ${historialFiltrado.length}`, 14, 46);
+    
+    const tableData = historialFiltrado.slice(0, 30).map(l => [
+      l.codigo || '-', l.producto || '-',
+      formatHour(l.fechaIngresoRH), formatHour(l.fechaSalidaRH),
+      formatTime(l.tiempoEnRH || 0), l.destinoSalida || '-', l.motivoSalida || '-'
+    ]);
+    
+    doc.autoTable({
+      head: [['Código', 'Producto', 'Ingreso', 'Salida', 'Tiempo', 'Destino', 'Motivo']],
+      body: tableData,
+      startY: 55,
+      styles: { fontSize: 8 },
+      headStyles: { fillColor: [59, 130, 246] }
+    });
+    
+    doc.save(`reporte_rh_demo_${new Date().toISOString().split('T')[0]}.pdf`);
+    showNotification('📄 PDF exportado', 'exito');
+  }, [historialFiltrado, state.operadorActual, showNotification]);
+
   // Keyboard shortcuts
   useKeyboardShortcuts({
     onEscape: () => {
@@ -687,23 +825,28 @@ const ReporteRH = () => {
         dispatch({ type: ACTIONS.SET_VISTA, payload: 'escaner' });
         scannerInputRef.current?.focus();
       }
+    },
+    onCtrlD: () => {
+      if (!state.mostrarLogin && state.vista === 'dashboard') {
+        exportToPDF();
+      }
     }
   });
 
-  // Auto-focus en escáner
+  // Auto-focus
   useAutoFocus(scannerInputRef, [state.mostrarLogin, state.vista, mostrarModalIngreso, mostrarModalSalida]);
 
   // Efectos iniciales
   useEffect(() => {
     const init = async () => {
-      const savedOp = localStorage.getItem('operadorRH');
+      const savedOp = localStorage.getItem('operadorRHDemo');
       if (savedOp) {
         try {
           const op = JSON.parse(savedOp);
           dispatch({ type: ACTIONS.SET_OPERADOR, payload: op });
           dispatch({ type: ACTIONS.SET_LOGIN, payload: false });
           await refreshAllData();
-        } catch { localStorage.removeItem('operadorRH'); }
+        } catch { localStorage.removeItem('operadorRHDemo'); }
       }
       dispatch({ type: ACTIONS.SET_LOADING, payload: false });
     };
@@ -728,90 +871,11 @@ const ReporteRH = () => {
     };
   }, [refreshAllData]);
 
-  // WebSocket
-  useEffect(() => {
-    if (!state.operadorActual) return;
-    
-    const ws = new WebSocket(CONFIG.WS_URL);
-    wsRef.current = ws;
-    
-    ws.onopen = () => dispatch({ type: ACTIONS.SET_CONNECTED, payload: true });
-    ws.onclose = () => dispatch({ type: ACTIONS.SET_CONNECTED, payload: false });
-    ws.onerror = () => dispatch({ type: ACTIONS.SET_CONNECTED, payload: false });
-    
-    ws.onmessage = async (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (['MOVIMIENTO_LOTE', 'LOTE_INGRESADO_RH', 'LOTE_SALIDA_RH', 'NUEVO_LOTE_RH'].includes(data.type)) {
-          await refreshAllData();
-          showNotification('🔄 Actualización en tiempo real', 'info');
-        }
-      } catch { /* ignore */ }
-    };
-    
-    return () => ws.close();
-  }, [state.operadorActual, refreshAllData, showNotification]);
-
-  // Export functions
-  const exportToExcel = useCallback(() => {
-    const data = state.vista === 'cola' ? lotesFiltrados : historialFiltrado;
-    const exportData = data.map(l => ({
-      'Código': l.codigo || '-',
-      'Producto': l.producto || '-',
-      'Cliente': l.cliente || '-',
-      'Cantidad': l.cantidad || 0,
-      'Hora Ingreso': formatHour(l.fechaIngresoRH),
-      'Tiempo en RH': formatTime(l.tiempoEnRH || calculateWaitTime(l.fechaIngresoRH)),
-      'Motivo Ingreso': l.motivoIngreso || '-',
-      'Destino': l.destinoSalida || '-',
-      'Motivo Salida': l.motivoSalida || '-',
-      'Operador': l.operadorIngreso || '-'
-    }));
-    
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Reporte_RH');
-    const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([buffer]), `reporte_rh_${new Date().toISOString().split('T')[0]}.xlsx`);
-    showNotification('📥 Excel exportado', 'exito');
-  }, [state.vista, lotesFiltrados, historialFiltrado, showNotification]);
-
-  const exportToPDF = useCallback(() => {
-    const doc = new jsPDF();
-    const hoy = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    
-    doc.setFontSize(20);
-    doc.setTextColor(59, 130, 246);
-    doc.text('REPORTE RH - CONTROL DE PERSONAL', 14, 20);
-    doc.setFontSize(11);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Fecha: ${hoy}`, 14, 30);
-    doc.text(`Operador: ${state.operadorActual?.nombre || 'Sistema'}`, 14, 38);
-    doc.text(`Total: ${historialFiltrado.length}`, 14, 46);
-    
-    const tableData = historialFiltrado.slice(0, 30).map(l => [
-      l.codigo || '-', l.producto || '-',
-      formatHour(l.fechaIngresoRH), formatHour(l.fechaSalidaRH),
-      formatTime(l.tiempoEnRH || 0), l.destinoSalida || '-', l.motivoSalida || '-'
-    ]);
-    
-    doc.autoTable({
-      head: [['Código', 'Producto', 'Ingreso', 'Salida', 'Tiempo', 'Destino', 'Motivo']],
-      body: tableData,
-      startY: 55,
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [59, 130, 246] }
-    });
-    
-    doc.save(`reporte_rh_${new Date().toISOString().split('T')[0]}.pdf`);
-    showNotification('📄 PDF exportado', 'exito');
-  }, [historialFiltrado, state.operadorActual, showNotification]);
-
   if (state.loading) {
     return (
       <div className="rh-loading">
-        <div className="rh-spinner" />
-        <p>Cargando sistema RH...</p>
+        <div className="rh-spinner"></div>
+        <p>Cargando sistema RH DEMO...</p>
       </div>
     );
   }
@@ -819,6 +883,26 @@ const ReporteRH = () => {
   return (
     <div className={`rh-app ${state.modoOscuro ? 'dark' : ''}`}>
       
+      {/* BANNER DEMO */}
+      <div className="demo-banner" style={{
+        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        color: 'white',
+        padding: '8px 16px',
+        textAlign: 'center',
+        fontSize: '13px',
+        fontWeight: 'bold',
+        position: 'sticky',
+        top: 0,
+        zIndex: 1000,
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center'
+      }}>
+        <span>🎮 MODO DEMO - Datos simulados</span>
+        <span>🔄 Actualización automática cada 30 segundos</span>
+        <span>💡 Presiona '/' para enfocar escáner</span>
+      </div>
+
       <ToastNotification notification={state.notificacion} />
 
       {/* HEADER */}
@@ -826,10 +910,14 @@ const ReporteRH = () => {
         <div className="topbar-left">
           <div className="logo animate-fade-in">
             <span>👥</span>
-            <div><h1>RH Control</h1><span>Gestión de Personal</span></div>
+            <div>
+              <h1>RH Control</h1>
+              <span>Gestión de Personal - DEMO</span>
+            </div>
           </div>
-          <div className={`connection ${state.conectado ? 'online' : 'offline'}`}>
-            <span className="dot" /><span>{state.conectado ? 'En línea' : 'Local'}</span>
+          <div className="connection online">
+            <span className="dot"></span>
+            <span>🟢 DEMO ACTIVA</span>
           </div>
         </div>
         <div className="topbar-center">
@@ -839,19 +927,29 @@ const ReporteRH = () => {
           </div>
         </div>
         <div className="topbar-right">
-          <button className="theme-btn" onClick={() => dispatch({ type: ACTIONS.TOGGLE_DARK_MODE })}>
+          <button className="theme-btn" onClick={() => dispatch({ type: ACTIONS.TOGGLE_DARK_MODE })} title="Modo oscuro">
             {state.modoOscuro ? '☀️' : '🌙'}
           </button>
         </div>
       </header>
 
-      {/* LOGIN - VALIDACIÓN CON CARNET */}
+      {/* LOGIN */}
       {state.mostrarLogin ? (
         <div className="rh-login">
           <div className="login-box animate-scale-in">
             <div className="login-icon">👥</div>
-            <h2>Acceso RH</h2>
+            <h2>Acceso RH - DEMO</h2>
             <p>Ingresa tu código de carnet</p>
+            <div className="demo-codes-hint" style={{
+              fontSize: '12px',
+              background: '#e0e7ff',
+              padding: '10px 15px',
+              borderRadius: '10px',
+              marginBottom: '20px',
+              textAlign: 'center'
+            }}>
+              💡 <strong>Códigos demo:</strong> RH001, RH002, RH003, RH004, RH005
+            </div>
             <input
               type="text" 
               className="login-input"
@@ -862,16 +960,16 @@ const ReporteRH = () => {
               autoFocus
             />
             <button className="login-btn" onClick={handleLogin} disabled={escaneando}>
-              {escaneando ? 'Verificando...' : 'Ingresar con Carnet'}
+              {escaneando ? 'Verificando...' : 'Ingresar con Carnet Demo'}
             </button>
             <div className="login-info">
-              <span>💡 Los operadores deben ser creados en el Panel de Administración → RH</span>
+              <span>🎮 Modo demostración - Todos los datos son simulados</span>
             </div>
           </div>
         </div>
       ) : (
         <>
-          {/* PERFIL DEL OPERADOR AUTENTICADO */}
+          {/* PERFIL */}
           <div className="rh-profile animate-slide-down">
             <div className="profile-info">
               <div className="avatar" style={{ background: state.operadorActual?.color || '#3b82f6' }}>
@@ -880,35 +978,50 @@ const ReporteRH = () => {
               <div>
                 <h3>{state.operadorActual?.nombre}</h3>
                 <span>{state.operadorActual?.codigo} • {state.operadorActual?.turno || 'RH'}</span>
+                <small>{state.operadorActual?.email}</small>
               </div>
             </div>
             <div className="profile-stats">
-              <div className="stat"><span className="value">{state.estadisticas.enEspera}</span><span className="label">En espera</span></div>
-              <div className="stat"><span className="value">{state.estadisticas.ingresosHoy}</span><span className="label">Ingresos</span></div>
-              <div className="stat"><span className="value">{state.estadisticas.salidasHoy}</span><span className="label">Salidas</span></div>
-              <button className="logout-btn" onClick={handleLogout}>Salir</button>
+              <div className="stat">
+                <span className="value">{state.estadisticas.enEspera}</span>
+                <span className="label">En espera</span>
+              </div>
+              <div className="stat">
+                <span className="value">{state.estadisticas.ingresosHoy}</span>
+                <span className="label">Ingresos hoy</span>
+              </div>
+              <div className="stat">
+                <span className="value">{state.estadisticas.salidasHoy}</span>
+                <span className="label">Salidas hoy</span>
+              </div>
+              <button className="logout-btn" onClick={handleLogout} title="Cerrar sesión">🚪 Salir</button>
             </div>
           </div>
 
           {/* NAVEGACIÓN */}
           <nav className="rh-nav">
-            <button className={`nav-item ${state.vista === 'escaner' ? 'active' : ''}`} onClick={() => { dispatch({ type: ACTIONS.SET_VISTA, payload: 'escaner' }); setTimeout(() => scannerInputRef.current?.focus(), 100); }}>
+            <button className={`nav-item ${state.vista === 'escaner' ? 'active' : ''}`} 
+                    onClick={() => { dispatch({ type: ACTIONS.SET_VISTA, payload: 'escaner' }); setTimeout(() => scannerInputRef.current?.focus(), 100); }}>
               <span>📷</span> Escáner
             </button>
-            <button className={`nav-item ${state.vista === 'cola' ? 'active' : ''}`} onClick={() => dispatch({ type: ACTIONS.SET_VISTA, payload: 'cola' })}>
-              <span>⏳</span> Cola {state.lotesEnEspera.length > 0 && <span className="badge pulse">{state.lotesEnEspera.length}</span>}
+            <button className={`nav-item ${state.vista === 'cola' ? 'active' : ''}`} 
+                    onClick={() => dispatch({ type: ACTIONS.SET_VISTA, payload: 'cola' })}>
+              <span>⏳</span> Cola 
+              {state.lotesEnEspera.length > 0 && <span className="badge pulse">{state.lotesEnEspera.length}</span>}
             </button>
-            <button className={`nav-item ${state.vista === 'historial' ? 'active' : ''}`} onClick={() => dispatch({ type: ACTIONS.SET_VISTA, payload: 'historial' })}>
+            <button className={`nav-item ${state.vista === 'historial' ? 'active' : ''}`} 
+                    onClick={() => dispatch({ type: ACTIONS.SET_VISTA, payload: 'historial' })}>
               <span>📜</span> Historial
             </button>
-            <button className={`nav-item ${state.vista === 'dashboard' ? 'active' : ''}`} onClick={() => dispatch({ type: ACTIONS.SET_VISTA, payload: 'dashboard' })}>
+            <button className={`nav-item ${state.vista === 'dashboard' ? 'active' : ''}`} 
+                    onClick={() => dispatch({ type: ACTIONS.SET_VISTA, payload: 'dashboard' })}>
               <span>📊</span> Dashboard
             </button>
           </nav>
 
           <main className="rh-content">
             
-            {/* ESCÁNER */}
+            {/* VISTA ESCÁNER */}
             {state.vista === 'escaner' && (
               <div className="scanner-page">
                 <div className={`scanner-card ${animacionEscaneo ? 'pulse' : ''} animate-fade-in`}>
@@ -917,10 +1030,16 @@ const ReporteRH = () => {
                   <p>Ingresa el código del lote para registrarlo en RH</p>
                   <div className="scanner-input-box">
                     <span>🔍</span>
-                    <input ref={scannerInputRef} type="text" className="escaner-input"
-                      value={codigoEscaneado} onChange={(e) => setCodigoEscaneado(e.target.value.toUpperCase())}
+                    <input 
+                      ref={scannerInputRef} 
+                      type="text" 
+                      className="escaner-input"
+                      value={codigoEscaneado} 
+                      onChange={(e) => setCodigoEscaneado(e.target.value.toUpperCase())}
                       onKeyPress={(e) => e.key === 'Enter' && handleScan()}
-                      placeholder="Código del lote" disabled={escaneando} autoComplete="off"
+                      placeholder="Código del lote (Ej: LOTE-001)" 
+                      disabled={escaneando} 
+                      autoComplete="off"
                     />
                     {codigoEscaneado && <button className="clear-btn" onClick={() => setCodigoEscaneado('')}>✕</button>}
                   </div>
@@ -929,20 +1048,23 @@ const ReporteRH = () => {
                   </button>
                   <div className="scanner-stats-mini">
                     <div><span>⏳</span> {state.estadisticas.enEspera} en espera</div>
-                    <div><span>📥</span> {state.estadisticas.ingresosHoy} ingresos</div>
-                    <div><span>📤</span> {state.estadisticas.salidasHoy} salidas</div>
+                    <div><span>📥</span> {state.estadisticas.ingresosHoy} ingresos hoy</div>
+                    <div><span>📤</span> {state.estadisticas.salidasHoy} salidas hoy</div>
                   </div>
                 </div>
                 <div className="scanner-instructions">
-                  <div className="step"><span>1</span> Escanea Lote</div>
-                  <div className="step"><span>2</span> Selecciona Motivo</div>
-                  <div className="step"><span>3</span> Confirma Ingreso</div>
+                  <div className="step"><span>1</span> Escanea/Ingresa código</div>
+                  <div className="step"><span>2</span> Selecciona motivo</div>
+                  <div className="step"><span>3</span> Confirma ingreso</div>
                 </div>
-                <div className="shortcut-hint"><span>💡 <kbd>/</kbd> para enfocar</span></div>
+                <div className="shortcut-hint">
+                  <span>💡 <kbd>/</kbd> para enfocar escáner</span>
+                  <span>💡 <kbd>Esc</kbd> para cerrar modales</span>
+                </div>
                 
                 {state.lotesEnEspera.length > 0 && (
                   <div className="recent-ingress animate-slide-up">
-                    <h3>Últimos ingresos</h3>
+                    <h3>📋 Últimos ingresos</h3>
                     <div className="recent-list">
                       {state.lotesEnEspera.slice(0, 5).map(l => (
                         <div key={l.id} className="recent-item" onClick={() => { setLoteSeleccionado(l); setMostrarModalDetalle(true); }}>
@@ -962,25 +1084,30 @@ const ReporteRH = () => {
               </div>
             )}
 
-            {/* COLA DE ESPERA */}
+            {/* VISTA COLA */}
             {state.vista === 'cola' && (
               <div className="queue-page animate-fade-in">
                 <div className="page-header">
-                  <h2>Cola de Espera RH</h2>
+                  <h2>⏳ Cola de Espera RH</h2>
                   <div className="header-actions">
                     <div className="search-box">
                       <span>🔍</span>
-                      <input type="text" placeholder="Buscar lote..." value={filtroBusqueda} onChange={(e) => setFiltroBusqueda(e.target.value)} />
+                      <input 
+                        type="text" 
+                        placeholder="Buscar lote, producto o cliente..." 
+                        value={filtroBusqueda} 
+                        onChange={(e) => setFiltroBusqueda(e.target.value)} 
+                      />
                     </div>
                     <select value={filtroPrioridad} onChange={(e) => setFiltroPrioridad(e.target.value)}>
-                      <option value="todas">Todas</option>
+                      <option value="todas">Todas las prioridades</option>
                       <option value="alta">🔴 Alta</option>
                       <option value="media">🟡 Media</option>
                       <option value="baja">🟢 Baja</option>
                     </select>
                     <div className="view-toggle">
-                      <button className={`view-btn ${vistaCola === 'grid' ? 'active' : ''}`} onClick={() => setVistaCola('grid')}>📱</button>
-                      <button className={`view-btn ${vistaCola === 'list' ? 'active' : ''}`} onClick={() => setVistaCola('list')}>📋</button>
+                      <button className={`view-btn ${vistaCola === 'grid' ? 'active' : ''}`} onClick={() => setVistaCola('grid')}>📱 Grid</button>
+                      <button className={`view-btn ${vistaCola === 'list' ? 'active' : ''}`} onClick={() => setVistaCola('list')}>📋 Lista</button>
                     </div>
                     <button className="export-btn" onClick={exportToExcel}>📥 Excel</button>
                   </div>
@@ -994,42 +1121,56 @@ const ReporteRH = () => {
                 </div>
                 
                 {lotesFiltrados.length === 0 ? (
-                  <div className="empty"><span>📭</span><p>No hay lotes en espera</p></div>
+                  <div className="empty-state">
+                    <span className="empty-icon">📭</span>
+                    <p>No hay lotes en espera</p>
+                    <span className="empty-sub">Los lotes aparecerán aquí cuando sean escaneados</span>
+                  </div>
                 ) : vistaCola === 'grid' ? (
                   <div className="queue-grid">
-                    {lotesFiltrados.map((lote, idx) => (
-                      <div key={lote.id} className={`queue-card ${lote.prioridad || 'media'} animate-scale-in`} style={{ animationDelay: `${idx * 0.02}s` }}>
-                        <div className="card-top">
-                          <span className="code">{lote.codigo}</span>
-                          <span className={`priority ${lote.prioridad || 'media'}`}>
-                            {lote.prioridad === 'alta' ? '🔴' : lote.prioridad === 'media' ? '🟡' : '🟢'}
-                          </span>
-                        </div>
-                        <div className="card-body">
-                          <h4>{lote.producto || 'Pendiente'}</h4>
-                          <div className="info-line"><span>👤 Cliente:</span><strong>{lote.cliente || 'Pendiente'}</strong></div>
-                          <div className="info-line"><span>📦 Cantidad:</span><strong>{lote.cantidad || 100} uds</strong></div>
-                          <div className="info-line"><span>⏱️ Ingreso:</span><strong>{formatHour(lote.fechaIngresoRH)}</strong></div>
-                          <div className="info-line timer-line">
-                            <span>⏳ Tiempo:</span>
-                            <strong className={`timer-value ${calculateWaitTime(lote.fechaIngresoRH) > 30 ? 'warning' : ''} animate-pulse`}>{formatTime(calculateWaitTime(lote.fechaIngresoRH))}</strong>
+                    {lotesFiltrados.map((lote, idx) => {
+                      const tiempo = calculateWaitTime(lote.fechaIngresoRH);
+                      const tiempoPorcentaje = Math.min(100, (tiempo / 60) * 100);
+                      return (
+                        <div key={lote.id} className={`queue-card ${lote.prioridad || 'media'} animate-scale-in`} style={{ animationDelay: `${idx * 0.02}s` }}>
+                          <div className="card-top">
+                            <span className="code">{lote.codigo}</span>
+                            <span className={`priority ${lote.prioridad || 'media'}`}>
+                              {getPriorityIcon(lote.prioridad)} {lote.prioridad?.toUpperCase() || 'MEDIA'}
+                            </span>
                           </div>
-                          <div className="info-line"><span>📋 Motivo:</span><span className="motive-text">{lote.motivoIngreso || '-'}</span></div>
+                          <div className="card-body">
+                            <h4>{lote.producto || 'Pendiente'}</h4>
+                            <div className="info-line"><span>👤 Cliente:</span><strong>{lote.cliente || 'Pendiente'}</strong></div>
+                            <div className="info-line"><span>📦 Cantidad:</span><strong>{lote.cantidad?.toLocaleString() || 100} uds</strong></div>
+                            <div className="info-line"><span>⏱️ Ingreso:</span><strong>{formatHour(lote.fechaIngresoRH)}</strong></div>
+                            <div className="info-line timer-line">
+                              <span>⏳ Tiempo espera:</span>
+                              <strong className={`timer-value ${tiempo > 30 ? 'warning' : tiempo > 45 ? 'danger' : ''}`}>
+                                {formatTime(tiempo)}
+                              </strong>
+                            </div>
+                            <div className="info-line"><span>📋 Motivo:</span><span className="motive-text" title={lote.motivoIngreso}>{lote.motivoIngreso?.substring(0, 30)}...</span></div>
+                          </div>
+                          <div className="card-footer">
+                            <button className="view-btn-mini" onClick={() => { setLoteSeleccionado(lote); setMostrarModalDetalle(true); }}>👁️ Ver</button>
+                            <button className="primary" onClick={() => { setLoteSeleccionado(lote); setMostrarModalSalida(true); }}>📤 Enviar</button>
+                          </div>
+                          <div className="time-bar">
+                            <div className="fill" style={{ width: `${tiempoPorcentaje}%`, background: tiempo > 45 ? '#ef4444' : tiempo > 30 ? '#f59e0b' : '#10b981' }} />
+                          </div>
                         </div>
-                        <div className="card-footer">
-                          <button onClick={() => { setLoteSeleccionado(lote); setMostrarModalDetalle(true); }}>👁️ Ver</button>
-                          <button className="primary" onClick={() => { setLoteSeleccionado(lote); setMostrarModalSalida(true); }}>📤 Enviar</button>
-                        </div>
-                        <div className="time-bar">
-                          <div className="fill" style={{ width: `${Math.min(100, (calculateWaitTime(lote.fechaIngresoRH) / 60) * 100)}%` }} />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="queue-list">
                     <table className="queue-table">
-                      <thead><tr><th>Código</th><th>Producto</th><th>Cliente</th><th>Cant.</th><th>Ingreso</th><th>Tiempo</th><th>Motivo</th><th>Acciones</th></tr></thead>
+                      <thead>
+                        <tr>
+                          <th>Código</th><th>Producto</th><th>Cliente</th><th>Cant.</th><th>Ingreso</th><th>Tiempo</th><th>Motivo</th><th>Acciones</th>
+                        </tr>
+                      </thead>
                       <tbody>
                         {lotesFiltrados.map(l => {
                           const tiempo = calculateWaitTime(l.fechaIngresoRH);
@@ -1038,13 +1179,13 @@ const ReporteRH = () => {
                               <td className="code">{l.codigo}</td>
                               <td>{l.producto || 'Pendiente'}</td>
                               <td>{l.cliente || 'Pendiente'}</td>
-                              <td>{l.cantidad || 100}</td>
+                              <td>{l.cantidad?.toLocaleString() || 100}</td>
                               <td>{formatHour(l.fechaIngresoRH)}</td>
                               <td><span className={`time-badge ${tiempo > 30 ? 'warning' : ''}`}>{formatTime(tiempo)}</span></td>
-                              <td>{l.motivoIngreso || '-'}</td>
+                              <td className="motive-cell" title={l.motivoIngreso}>{l.motivoIngreso?.substring(0, 25)}...</td>
                               <td>
-                                <button className="action-btn" onClick={() => { setLoteSeleccionado(l); setMostrarModalDetalle(true); }}>👁️</button>
-                                <button className="action-btn primary" onClick={() => { setLoteSeleccionado(l); setMostrarModalSalida(true); }}>📤</button>
+                                <button className="action-btn" onClick={() => { setLoteSeleccionado(l); setMostrarModalDetalle(true); }} title="Ver detalles">👁️</button>
+                                <button className="action-btn primary" onClick={() => { setLoteSeleccionado(l); setMostrarModalSalida(true); }} title="Enviar a área">📤</button>
                               </td>
                             </tr>
                           );
@@ -1056,18 +1197,23 @@ const ReporteRH = () => {
               </div>
             )}
 
-            {/* HISTORIAL */}
+            {/* VISTA HISTORIAL */}
             {state.vista === 'historial' && (
               <div className="history-page animate-fade-in">
                 <div className="page-header">
-                  <h2>Historial RH</h2>
+                  <h2>📜 Historial RH</h2>
                   <div className="header-actions">
-                    <div className="search-box"><span>🔍</span><input type="text" placeholder="Buscar..." value={filtroBusqueda} onChange={(e) => setFiltroBusqueda(e.target.value)} /></div>
+                    <div className="search-box">
+                      <span>🔍</span>
+                      <input type="text" placeholder="Buscar..." value={filtroBusqueda} onChange={(e) => setFiltroBusqueda(e.target.value)} />
+                    </div>
                     <select value={filtroFechaHistorial} onChange={(e) => setFiltroFechaHistorial(e.target.value)}>
-                      <option value="todos">Todos</option><option value="hoy">Hoy</option><option value="semana">Última semana</option>
+                      <option value="todos">Todos los periodos</option>
+                      <option value="hoy">Solo hoy</option>
+                      <option value="semana">Última semana</option>
                     </select>
                     <select value={filtroDestinoHistorial} onChange={(e) => setFiltroDestinoHistorial(e.target.value)}>
-                      <option value="todos">Todos</option>
+                      <option value="todos">Todos los destinos</option>
                       {AREAS_SALIDA.map(a => <option key={a.id} value={a.nombre}>{a.icono} {a.nombre}</option>)}
                     </select>
                     <button className="export-btn" onClick={exportToExcel}>📥 Excel</button>
@@ -1077,25 +1223,34 @@ const ReporteRH = () => {
                 
                 <div className="history-stats-bar">
                   <div className="stat-badge"><span>📊 Registros:</span><strong>{historialFiltrado.length}</strong></div>
-                  <div className="stat-badge"><span>⏱️ Tiempo prom:</span><strong>{formatTime(state.estadisticas.tiempoPromedio)}</strong></div>
+                  <div className="stat-badge"><span>⏱️ Tiempo promedio:</span><strong>{formatTime(state.estadisticas.tiempoPromedio)}</strong></div>
+                  <div className="stat-badge"><span>📦 Total piezas:</span><strong>{historialFiltrado.reduce((sum, l) => sum + (l.cantidad || 0), 0).toLocaleString()}</strong></div>
                 </div>
                 
                 {historialFiltrado.length === 0 ? (
-                  <div className="empty"><span>📭</span><p>No hay historial</p></div>
+                  <div className="empty-state">
+                    <span className="empty-icon">📭</span>
+                    <p>No hay registros en el historial</p>
+                  </div>
                 ) : (
                   <div className="history-table-wrapper">
                     <table className="history-table">
-                      <thead><tr><th>Código</th><th>Producto</th><th>Ingreso</th><th>Salida</th><th>Tiempo</th><th>Destino</th><th>Motivo</th><th>Operador</th></tr></thead>
+                      <thead>
+                        <tr>
+                          <th>Código</th><th>Producto</th><th>Ingreso</th><th>Salida</th><th>Tiempo</th><th>Destino</th><th>Motivo</th><th>Operador</th>
+                        </tr>
+                      </thead>
                       <tbody>
                         {historialFiltrado.map((l, i) => (
-                          <tr key={i} className="animate-fade-in" style={{ animationDelay: `${i * 0.01}s` }} onClick={() => { setLoteSeleccionado(l); setMostrarModalDetalle(true); }}>
+                          <tr key={i} className="animate-fade-in" style={{ animationDelay: `${i * 0.01}s` }} 
+                              onClick={() => { setLoteSeleccionado(l); setMostrarModalDetalle(true); }}>
                             <td className="code">{l.codigo}</td>
                             <td>{l.producto || '-'}</td>
                             <td>{formatHour(l.fechaIngresoRH)}</td>
                             <td>{formatHour(l.fechaSalidaRH)}</td>
                             <td><span className={`time-badge ${(l.tiempoEnRH || 0) > 30 ? 'warning' : ''}`}>{formatTime(l.tiempoEnRH || 0)}</span></td>
                             <td>{AREAS_SALIDA.find(a => a.nombre === l.destinoSalida)?.icono} {l.destinoSalida || '-'}</td>
-                            <td>{l.motivoSalida || '-'}</td>
+                            <td className="motive-cell" title={l.motivoSalida}>{l.motivoSalida?.substring(0, 20)}...</td>
                             <td>{l.operadorSalida || '-'}</td>
                           </tr>
                         ))}
@@ -1106,11 +1261,11 @@ const ReporteRH = () => {
               </div>
             )}
 
-            {/* DASHBOARD */}
+            {/* VISTA DASHBOARD */}
             {state.vista === 'dashboard' && (
               <div className="dashboard-page animate-fade-in">
                 <div className="dashboard-header">
-                  <h2>Dashboard RH</h2>
+                  <h2>📊 Dashboard RH</h2>
                   <div>
                     <button className="refresh-btn" onClick={refreshAllData}>🔄 Actualizar</button>
                     <button className="export-btn pdf" onClick={exportToPDF} style={{ marginLeft: 10 }}>📄 PDF</button>
@@ -1118,10 +1273,11 @@ const ReporteRH = () => {
                 </div>
                 
                 <div className="kpi-row">
-                  <StatCard icon="⏳" value={state.estadisticas.enEspera} label="En espera" />
-                  <StatCard icon="📥" value={state.estadisticas.ingresosHoy} label="Ingresos hoy" />
-                  <StatCard icon="📤" value={state.estadisticas.salidasHoy} label="Salidas hoy" />
-                  <StatCard icon="⏱️" value={formatTime(state.estadisticas.tiempoPromedio)} label="Tiempo promedio" />
+                  <StatCard icon="⏳" value={state.estadisticas.enEspera} label="En espera" sublabel="Lotes pendientes" />
+                  <StatCard icon="📥" value={state.estadisticas.ingresosHoy} label="Ingresos hoy" sublabel="Nuevos lotes" />
+                  <StatCard icon="📤" value={state.estadisticas.salidasHoy} label="Salidas hoy" sublabel="Lotes enviados" />
+                  <StatCard icon="⏱️" value={formatTime(state.estadisticas.tiempoPromedio)} label="Tiempo promedio" sublabel="Estadía en RH" />
+                  <StatCard icon="📦" value={state.estadisticas.totalProcesados?.toLocaleString() || 0} label="Total procesados" sublabel="Histórico" />
                 </div>
                 
                 <div className="daily-stats">
@@ -1129,10 +1285,13 @@ const ReporteRH = () => {
                   <div className="daily-grid">
                     {state.estadisticasDiarias.map((dia, i) => (
                       <div key={i} className={`daily-card ${new Date(dia.fecha).toDateString() === new Date().toDateString() ? 'today' : ''} animate-scale-in`} style={{ animationDelay: `${i * 0.05}s` }}>
-                        <div className="daily-header"><span>{formatDate(dia.fecha)}</span></div>
+                        <div className="daily-header">
+                          <span>{formatDateShort(dia.fecha)}</span>
+                          {new Date(dia.fecha).toDateString() === new Date().toDateString() && <span className="today-badge">HOY</span>}
+                        </div>
                         <div className="daily-numbers">
-                          <div className="num ingresos"><span>📥</span><strong>{dia.ingresos}</strong></div>
-                          <div className="num salidas"><span>📤</span><strong>{dia.salidas}</strong></div>
+                          <div className="num ingresos"><span>📥</span><strong>{dia.ingresos}</strong><small>ingresos</small></div>
+                          <div className="num salidas"><span>📤</span><strong>{dia.salidas}</strong><small>salidas</small></div>
                         </div>
                         <div className="daily-bar">
                           <div className="bar-ingresos" style={{ width: `${Math.min(100, (dia.ingresos / 15) * 100)}%` }} />
@@ -1146,11 +1305,13 @@ const ReporteRH = () => {
                 <div className="destinos-mini">
                   <h3>📍 Destinos frecuentes</h3>
                   <div className="destinos-list">
-                    {state.destinosStats.slice(0, 5).map((d, i) => (
+                    {state.destinosStats.slice(0, 8).map((d, i) => (
                       <div key={i} className="destino-row animate-slide-right" style={{ animationDelay: `${i * 0.05}s` }}>
                         <span className="icon">{d.icono}</span>
                         <span className="name">{d.nombre}</span>
-                        <div className="bar-container"><div className="bar" style={{ width: `${(d.cantidad / (state.destinosStats[0]?.cantidad || 1)) * 100}%`, background: d.color }} /></div>
+                        <div className="bar-container">
+                          <div className="bar" style={{ width: `${(d.cantidad / (state.destinosStats[0]?.cantidad || 1)) * 100}%`, background: d.color }} />
+                        </div>
                         <span className="count">{d.cantidad}</span>
                       </div>
                     ))}
@@ -1173,14 +1334,14 @@ const ReporteRH = () => {
             
             {!loteEscaneadoTemp.esNuevo && (
               <div className="lote-preview">
-                <div className="preview-row"><span>Producto:</span> {loteEscaneadoTemp.producto || 'Pendiente'}</div>
-                <div className="preview-row"><span>Cliente:</span> {loteEscaneadoTemp.cliente || 'Pendiente'}</div>
-                <div className="preview-row"><span>Cantidad:</span> {loteEscaneadoTemp.cantidad || 100}</div>
+                <div className="preview-row"><span>📦 Producto:</span> {loteEscaneadoTemp.producto || 'Pendiente'}</div>
+                <div className="preview-row"><span>🏢 Cliente:</span> {loteEscaneadoTemp.cliente || 'Pendiente'}</div>
+                <div className="preview-row"><span>📊 Cantidad:</span> {loteEscaneadoTemp.cantidad?.toLocaleString() || 100}</div>
               </div>
             )}
             
             <div className="form-group">
-              <label>Motivo de ingreso</label>
+              <label>📋 Motivo de ingreso</label>
               <div className="motivo-search">
                 <input type="text" placeholder="🔍 Buscar motivo..." value={busquedaMotivo} onChange={(e) => setBusquedaMotivo(e.target.value)} className="motivo-search-input" />
                 <button className="btn-add-motivo" onClick={() => setMostrarModalAgregarMotivo(true)} title="Agregar nuevo motivo">➕</button>
@@ -1191,8 +1352,9 @@ const ReporteRH = () => {
             </div>
             
             <div className="form-group">
-              <label>Observaciones</label>
-              <textarea rows="3" value={observacionesIngreso} onChange={(e) => setObservacionesIngreso(e.target.value)} placeholder="Detalles adicionales..." className="modal-textarea" />
+              <label>📝 Observaciones</label>
+              <textarea rows="3" value={observacionesIngreso} onChange={(e) => setObservacionesIngreso(e.target.value)} 
+                        placeholder="Detalles adicionales sobre el motivo de ingreso..." className="modal-textarea" />
             </div>
             
             <div className="modal-actions">
@@ -1215,7 +1377,9 @@ const ReporteRH = () => {
             <p>Ingresa el nuevo motivo de ingreso a RH</p>
             <div className="form-group">
               <label>Nuevo Motivo</label>
-              <input type="text" className="modal-input" value={nuevoMotivo} onChange={(e) => setNuevoMotivo(e.target.value)} placeholder="Ej: D27 - Nuevo Defecto" autoFocus />
+              <input type="text" className="modal-input" value={nuevoMotivo} 
+                     onChange={(e) => setNuevoMotivo(e.target.value)} 
+                     placeholder="Ej: D27 - Nuevo Defecto" autoFocus />
             </div>
             <div className="modal-actions">
               <button className="btn-cancel" onClick={() => setMostrarModalAgregarMotivo(false)}>Cancelar</button>
@@ -1231,23 +1395,26 @@ const ReporteRH = () => {
           <div className="modal-box modal-large animate-scale-in" onClick={e => e.stopPropagation()}>
             <button className="modal-close" onClick={closeModalSalida}>✕</button>
             <div className="modal-icon">📤</div>
-            <h3>Enviar Lote</h3>
+            <h3>Enviar Lote a Área</h3>
             <p className="modal-code">{loteSeleccionado.codigo}</p>
             
             <div className="lote-preview">
-              <div className="preview-row"><span>Producto:</span> {loteSeleccionado.producto || 'Pendiente'}</div>
-              <div className="preview-row"><span>Cliente:</span> {loteSeleccionado.cliente || 'Pendiente'}</div>
-              <div className="preview-row"><span>Cantidad:</span> {loteSeleccionado.cantidad || 100}</div>
-              <div className="preview-row highlight"><span>Ingreso:</span> {formatHour(loteSeleccionado.fechaIngresoRH)}</div>
-              <div className="preview-row highlight"><span>Tiempo en RH:</span> {formatTime(calculateWaitTime(loteSeleccionado.fechaIngresoRH))}</div>
+              <div className="preview-row"><span>📦 Producto:</span> {loteSeleccionado.producto || 'Pendiente'}</div>
+              <div className="preview-row"><span>🏢 Cliente:</span> {loteSeleccionado.cliente || 'Pendiente'}</div>
+              <div className="preview-row"><span>📊 Cantidad:</span> {loteSeleccionado.cantidad?.toLocaleString() || 100}</div>
+              <div className="preview-row highlight"><span>⏱️ Ingreso:</span> {formatHour(loteSeleccionado.fechaIngresoRH)}</div>
+              <div className="preview-row highlight"><span>⏳ Tiempo en RH:</span> <strong className="time-highlight">{formatTime(calculateWaitTime(loteSeleccionado.fechaIngresoRH))}</strong></div>
+              <div className="preview-row"><span>📋 Motivo ingreso:</span> {loteSeleccionado.motivoIngreso || '-'}</div>
             </div>
             
             <div className="form-group">
               <label>📍 Destino</label>
               <div className="destinos-grid-modal">
                 {AREAS_SALIDA.map(d => (
-                  <button key={d.id} className={`destino-btn ${destinoSalida?.id === d.id ? 'active' : ''}`} style={{ '--color': d.color }} onClick={() => setDestinoSalida(d)}>
-                    <span className="destino-icon">{d.icono}</span><span className="destino-name">{d.nombre}</span>
+                  <button key={d.id} className={`destino-btn ${destinoSalida?.id === d.id ? 'active' : ''}`} 
+                          style={{ '--color': d.color }} onClick={() => setDestinoSalida(d)}>
+                    <span className="destino-icon">{d.icono}</span>
+                    <span className="destino-name">{d.nombre}</span>
                   </button>
                 ))}
               </div>
@@ -1262,7 +1429,8 @@ const ReporteRH = () => {
             
             <div className="form-group">
               <label>📝 Observaciones</label>
-              <textarea rows="3" value={observacionesSalida} onChange={(e) => setObservacionesSalida(e.target.value)} placeholder="Detalles adicionales..." className="modal-textarea" />
+              <textarea rows="3" value={observacionesSalida} onChange={(e) => setObservacionesSalida(e.target.value)} 
+                        placeholder="Instrucciones especiales, notas de calidad, etc..." className="modal-textarea" />
             </div>
             
             <div className="modal-actions">
@@ -1285,30 +1453,47 @@ const ReporteRH = () => {
             
             <div className="detail-sections">
               <div className="section">
-                <h4>📋 Información</h4>
+                <h4>📋 Información del Lote</h4>
                 <div className="row"><span>Producto:</span> <strong>{loteSeleccionado.producto || 'Pendiente'}</strong></div>
                 <div className="row"><span>Cliente:</span> <strong>{loteSeleccionado.cliente || 'Pendiente'}</strong></div>
-                <div className="row"><span>Cantidad:</span> <strong>{loteSeleccionado.cantidad || 100}</strong></div>
-                <div className="row"><span>Prioridad:</span> <span className={`priority-tag ${loteSeleccionado.prioridad || 'media'}`}>{loteSeleccionado.prioridad || 'Media'}</span></div>
+                <div className="row"><span>Cantidad:</span> <strong>{loteSeleccionado.cantidad?.toLocaleString() || 100} uds</strong></div>
+                <div className="row"><span>Prioridad:</span> <span className={`priority-tag ${loteSeleccionado.prioridad || 'media'}`}>
+                  {getPriorityIcon(loteSeleccionado.prioridad)} {loteSeleccionado.prioridad?.toUpperCase() || 'MEDIA'}
+                </span></div>
               </div>
               
               <div className="section">
-                <h4>⏱️ Tiempos RH</h4>
+                <h4>⏱️ Tiempos en RH</h4>
                 <div className="row"><span>Ingreso:</span> <strong>{formatHour(loteSeleccionado.fechaIngresoRH)}</strong></div>
-                {loteSeleccionado.fechaSalidaRH && <div className="row"><span>Salida:</span> <strong>{formatHour(loteSeleccionado.fechaSalidaRH)}</strong></div>}
-                <div className="row"><span>Tiempo total:</span> <strong className="time-highlight">{formatTime(loteSeleccionado.tiempoEnRH || calculateWaitTime(loteSeleccionado.fechaIngresoRH))}</strong></div>
-                <div className="row"><span>Operador:</span> <strong>{loteSeleccionado.operadorIngreso || state.operadorActual?.nombre || '-'}</strong></div>
+                <div className="row"><span>Fecha ingreso:</span> <strong>{formatDate(loteSeleccionado.fechaIngresoRH)}</strong></div>
+                {loteSeleccionado.fechaSalidaRH && (
+                  <>
+                    <div className="row"><span>Salida:</span> <strong>{formatHour(loteSeleccionado.fechaSalidaRH)}</strong></div>
+                    <div className="row"><span>Fecha salida:</span> <strong>{formatDate(loteSeleccionado.fechaSalidaRH)}</strong></div>
+                  </>
+                )}
+                <div className="row"><span>Tiempo total:</span> <strong className="time-highlight">
+                  {formatTime(loteSeleccionado.tiempoEnRH || calculateWaitTime(loteSeleccionado.fechaIngresoRH))}
+                </strong></div>
+                <div className="row"><span>Operador ingreso:</span> <strong>{loteSeleccionado.operadorIngreso || state.operadorActual?.nombre || '-'}</strong></div>
+                {loteSeleccionado.operadorSalida && (
+                  <div className="row"><span>Operador salida:</span> <strong>{loteSeleccionado.operadorSalida}</strong></div>
+                )}
               </div>
               
-              <div className="section">
-                <h4>📝 Detalles</h4>
-                <div className="row"><span>Motivo ingreso:</span> {loteSeleccionado.motivoIngreso || '-'}</div>
-                {loteSeleccionado.observacionesIngreso && <div className="row-full"><span>Obs:</span><p>{loteSeleccionado.observacionesIngreso}</p></div>}
+              <div className="section full-width">
+                <h4>📝 Detalles del Proceso</h4>
+                <div className="row"><span>Motivo ingreso:</span> <span className="motive-full">{loteSeleccionado.motivoIngreso || '-'}</span></div>
+                {loteSeleccionado.observacionesIngreso && (
+                  <div className="row-full"><span>Observaciones ingreso:</span><p>{loteSeleccionado.observacionesIngreso}</p></div>
+                )}
                 {loteSeleccionado.destinoSalida && (
                   <>
-                    <div className="row"><span>Destino:</span> {AREAS_SALIDA.find(a => a.nombre === loteSeleccionado.destinoSalida)?.icono} {loteSeleccionado.destinoSalida}</div>
+                    <div className="row"><span>Destino:</span> {AREAS_SALIDA.find(a => a.nombre === loteSeleccionado.destinoSalida)?.icono} <strong>{loteSeleccionado.destinoSalida}</strong></div>
                     <div className="row"><span>Motivo salida:</span> {loteSeleccionado.motivoSalida || '-'}</div>
-                    <div className="row"><span>Operador salida:</span> <strong>{loteSeleccionado.operadorSalida || '-'}</strong></div>
+                    {loteSeleccionado.observacionesSalida && (
+                      <div className="row-full"><span>Observaciones salida:</span><p>{loteSeleccionado.observacionesSalida}</p></div>
+                    )}
                   </>
                 )}
               </div>
@@ -1317,7 +1502,7 @@ const ReporteRH = () => {
             <div className="modal-actions">
               <button className="btn-cancel" onClick={() => setMostrarModalDetalle(false)}>Cerrar</button>
               {!loteSeleccionado.destinoSalida && (
-                <button className="btn-confirm" onClick={() => { setMostrarModalDetalle(false); setMostrarModalSalida(true); }}>📤 Enviar</button>
+                <button className="btn-confirm" onClick={() => { setMostrarModalDetalle(false); setMostrarModalSalida(true); }}>📤 Enviar a Área</button>
               )}
             </div>
           </div>

@@ -6,10 +6,54 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 
 // ============================================
-// CONFIGURACIÓN API
+// DATOS DEMO - Reemplazan API y WebSocket
 // ============================================
-const API_URL = 'http://localhost:5001/api';
-const WS_URL = 'ws://localhost:5002';
+const DEMO_DATA = {
+  // Inspectores registrados
+  inspectores: [
+    { id: 1, codigo: 'QC001', nombre: 'María Inspectora', avatar: 'MI', color: '#10b981', especialidad: 'Control Calidad', experiencia: 5, email: 'maria@tegra.com' },
+    { id: 2, codigo: 'QC002', nombre: 'Carlos Calidad', avatar: 'CC', color: '#059669', especialidad: 'Calidad Textil', experiencia: 8, email: 'carlos@tegra.com' },
+    { id: 3, codigo: 'QC003', nombre: 'Ana Revisora', avatar: 'AR', color: '#047857', especialidad: 'Inspección Visual', experiencia: 3, email: 'ana@tegra.com' },
+  ],
+  
+  // Máquinas Plotter
+  maquinasPlotter: [
+    { id: 1, nombre: 'Plotter HP Latex 1', codigo: 'PLT-001', estado: 'disponible', color_hex: '#f59e0b', lote_actual: null },
+    { id: 2, nombre: 'Plotter HP Latex 2', codigo: 'PLT-002', estado: 'ocupada', color_hex: '#f59e0b', lote_actual: 'LOT-045' },
+    { id: 3, nombre: 'Plotter Epson 1', codigo: 'PLT-003', estado: 'disponible', color_hex: '#3b82f6', lote_actual: null },
+    { id: 4, nombre: 'Plotter Epson 2', codigo: 'PLT-004', estado: 'disponible', color_hex: '#3b82f6', lote_actual: null },
+    { id: 5, nombre: 'Plotter Roland', codigo: 'PLT-005', estado: 'ocupada', color_hex: '#ef4444', lote_actual: 'LOT-046' },
+  ],
+
+  // Áreas de destino
+  areas: [
+    { id: 1, nombre: 'Recepción', codigo: 'REC', icono: '📥', descripcion: 'Devolver a recepción', color: '#8b5cf6', bgColor: '#8b5cf615' },
+    { id: 2, nombre: 'Diseño', codigo: 'DIS', icono: '🎨', descripcion: 'Requiere rediseño', color: '#3b82f6', bgColor: '#3b82f615' },
+    { id: 3, nombre: 'Plotter', codigo: 'PLT', icono: '🖨️', descripcion: 'Enviar a Plotter', color: '#f59e0b', bgColor: '#f59e0b15' },
+    { id: 4, nombre: 'Sublimado', codigo: 'SUB', icono: '🔥', descripcion: 'Rehacer sublimación', color: '#ef4444', bgColor: '#ef444415' },
+    { id: 5, nombre: 'Colorimetría', codigo: 'COL', icono: '🎨', descripcion: 'Ajustar colores', color: '#14b8a6', bgColor: '#14b8a615' },
+    { id: 6, nombre: 'Preparación', codigo: 'PRE', icono: '⚡', descripcion: 'Requiere preparación', color: '#f97316', bgColor: '#f9731615' },
+    { id: 7, nombre: 'Calidad', codigo: 'CAL', icono: '✅', descripcion: 'Reinspección', color: '#10b981', bgColor: '#10b98115' },
+    { id: 8, nombre: 'Almacén', codigo: 'ALM', icono: '🏢', descripcion: 'Producto terminado', color: '#10b981', bgColor: '#10b98115' },
+    { id: 9, nombre: 'Incompleto', codigo: 'INC', icono: '⚠️', descripcion: 'Lote rechazado', color: '#ef4444', bgColor: '#ef444415' },
+  ],
+
+  // Lotes demo
+  lotes: [
+    { id: 1, codigo: 'LOT-001', producto: 'Camiseta Personalizada', cliente: 'Cliente A', cantidad: 50, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'Carlos Diseñador' },
+    { id: 2, codigo: 'LOT-002', producto: 'Taza Sublimada', cliente: 'Cliente B', cantidad: 100, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'Ana Diseñadora' },
+    { id: 3, codigo: 'LOT-003', producto: 'Lona Publicitaria', cliente: 'Cliente C', cantidad: 5, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'Pedro Creativo' },
+    { id: 4, codigo: 'LOT-004', producto: 'Gorra Bordada', cliente: 'Cliente D', cantidad: 200, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'María Diseñadora' },
+    { id: 5, codigo: 'LOT-005', producto: 'Playera Deportiva', cliente: 'Cliente E', cantidad: 75, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'Luis Creativo' },
+    { id: 6, codigo: 'LOT-010', producto: 'Mousepad', cliente: 'Cliente F', cantidad: 300, area_actual: 'Plotter', estado: 'inspeccionado', resultadoInspeccion: 'APROBADO', nivelCalidad: 'Excelente', puntajeCalidad: 95, inspectorNombre: 'María Inspectora', observaciones: 'Sin defectos', fechaInspeccion: '2026-05-10T10:30:00' },
+    { id: 7, codigo: 'LOT-011', producto: 'Calendario', cliente: 'Cliente G', cantidad: 150, area_actual: 'Almacén', estado: 'inspeccionado', resultadoInspeccion: 'APROBADO', nivelCalidad: 'Bueno', puntajeCalidad: 78, inspectorNombre: 'Carlos Calidad', observaciones: 'Ligera variación de color', fechaInspeccion: '2026-05-09T14:15:00', maquinaDestino: 'Plotter HP Latex 1' },
+    { id: 8, codigo: 'LOT-012', producto: 'Termo', cliente: 'Cliente H', cantidad: 80, area_actual: 'Incompleto', estado: 'inspeccionado', resultadoInspeccion: 'RECHAZADO', nivelCalidad: 'Deficiente', puntajeCalidad: 30, inspectorNombre: 'Ana Revisora', observaciones: 'Defectos graves de textura', fechaInspeccion: '2026-05-08T09:45:00' },
+    { id: 9, codigo: 'LOT-020', producto: 'Bandera', cliente: 'Cliente I', cantidad: 25, area_actual: 'Almacén', estado: 'completado', resultadoInspeccion: 'APROBADO', nivelCalidad: 'Excelente', puntajeCalidad: 98, inspectorNombre: 'María Inspectora', fechaInspeccion: '2026-05-01T16:00:00' },
+    { id: 10, codigo: 'LOT-021', producto: 'Cojín', cliente: 'Cliente J', cantidad: 120, area_actual: 'Sublimado', estado: 'completado', resultadoInspeccion: 'APROBADO', nivelCalidad: 'Bueno', puntajeCalidad: 82, inspectorNombre: 'Carlos Calidad', fechaInspeccion: '2026-04-28T11:30:00' },
+    { id: 11, codigo: 'LOT-030', producto: 'Puzzle', cliente: 'Cliente K', cantidad: 500, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'Roberto Diseñador' },
+    { id: 12, codigo: 'LOT-031', producto: 'Delantal', cliente: 'Cliente L', cantidad: 60, area_actual: 'Calidad', estado: 'pendiente', disenador_nombre: 'Elena Creativa' },
+  ]
+};
 
 const CalidadDashboard = () => {
   // ================ CONTEXTOS ================
@@ -72,139 +116,37 @@ const CalidadDashboard = () => {
   const inputRef = useRef(null);
   const mainContentRef = useRef(null);
   const scannerInputRef = useRef(null);
-  const wsRef = useRef(null);
 
-  // ================ CARGAR MÁQUINAS DE PLOTTER ================
-  const cargarMaquinasPlotter = async () => {
-    try {
-      const response = await fetch(`${API_URL}/plotter/maquinas`);
-      if (response.ok) {
-        const data = await response.json();
-        setMaquinasPlotter(data);
-        console.log('✅ Máquinas Plotter cargadas:', data.length);
-      }
-    } catch (error) {
-      console.error('Error cargando máquinas plotter:', error);
-    }
-  };
-
-  // ================ CARGAR INSPECTORES DESDE LA BASE DE DATOS ================
-  const cargarInspectores = async () => {
-    try {
-      const response = await fetch(`${API_URL}/calidad/inspectores`);
-      if (response.ok) {
-        const data = await response.json();
-        const inspectores = data.map(ins => ({
-          id: ins.id,
-          codigo: ins.codigo,
-          nombre: ins.nombre,
-          avatar: ins.avatar || ins.nombre.substring(0, 2).toUpperCase(),
-          color: ins.color || '#10b981',
-          especialidad: ins.especialidad || 'Control Calidad',
-          experiencia: ins.experiencia || 0,
-          email: ins.email || ''
-        }));
-        setInspectoresRegistrados(inspectores);
-        console.log('✅ Inspectores cargados:', inspectores.length);
-      } else {
-        console.error('Error cargando inspectores:', response.status);
-        setInspectoresRegistrados([]);
-      }
-    } catch (error) {
-      console.error('Error cargando inspectores:', error);
-      setInspectoresRegistrados([]);
-    }
-  };
-
-  // ================ LOGIN DE INSPECTOR ================
-  const loginInspector = async (codigo) => {
-    if (!codigo) {
-      mostrarMensaje('❌ Ingrese un código de inspector', 'error');
-      return;
-    }
+  // ================ FUNCIONES DEMO (Reemplazan llamadas API) ================
+  const cargarDatosIniciales = useCallback(() => {
+    // Cargar áreas
+    setAreasDestino(DEMO_DATA.areas);
     
-    setLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/calidad/inspector/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: codigo.toUpperCase() })
-      });
-      
-      const data = await response.json();
-      
-      if (data.success) {
-        setInspectorActual(data.inspector);
-        localStorage.setItem('inspectorCalidad', JSON.stringify(data.inspector));
-        await Promise.all([cargarLotes(), cargarMaquinasPlotter()]);
-        mostrarMensaje(`✅ Bienvenido ${data.inspector.nombre}`, 'exito');
-        agregarNotificacion(`🔍 ${data.inspector.nombre} ha iniciado sesión en Calidad`, 'success');
-        iniciarWebSocket();
-        
-        if (loteEnEspera) {
-          setLoteSeleccionado(loteEnEspera);
-          setShowModalInspeccionar(true);
-          setLoteEnEspera(null);
-          setPasoEscaneo('lote');
-        }
-      } else {
-        mostrarMensaje(data.message || '❌ Código de inspector no válido', 'error');
-      }
-    } catch (error) {
-      console.error('Error en login:', error);
-      mostrarMensaje('❌ Error de conexión con el servidor', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+    // Cargar inspectores
+    setInspectoresRegistrados(DEMO_DATA.inspectores);
+    
+    // Cargar máquinas
+    setMaquinasPlotter(DEMO_DATA.maquinasPlotter);
+    
+    // Cargar lotes
+    cargarLotes();
+  }, []);
 
-  // ================ CARGAR ÁREAS ================
-  const cargarAreas = async () => {
-    try {
-      const response = await fetch(`${API_URL}/areas`);
-      if (response.ok) {
-        const data = await response.json();
-        
-        const areasConIconos = data.map(area => {
-          let icono = '📍';
-          let descripcion = '';
-          let color = '#3b82f6';
-          
-          switch(area.nombre) {
-            case 'Recepción': icono = '📥'; descripcion = 'Devolver a recepción'; color = '#8b5cf6'; break;
-            case 'Diseño': icono = '🎨'; descripcion = 'Requiere rediseño'; color = '#3b82f6'; break;
-            case 'Plotter': icono = '🖨️'; descripcion = 'Enviar a Plotter'; color = '#f59e0b'; break;
-            case 'Sublimado': icono = '🔥'; descripcion = 'Rehacer sublimación'; color = '#f59e0b'; break;
-            case 'Colorimetría': icono = '🎨'; descripcion = 'Ajustar colores'; color = '#14b8a6'; break;
-            case 'Preparación': icono = '⚡'; descripcion = 'Requiere preparación'; color = '#f97316'; break;
-            case 'Calidad': icono = '✅'; descripcion = 'Reinspección'; color = '#10b981'; break;
-            case 'RH': icono = '👥'; descripcion = 'Recursos Humanos'; color = '#06b6d4'; break;
-            case 'Almacén': icono = '🏢'; descripcion = 'Producto terminado'; color = '#10b981'; break;
-            case 'Incompleto': icono = '⚠️'; descripcion = 'Lote rechazado'; color = '#ef4444'; break;
-            default: icono = '📍'; descripcion = area.nombre; color = '#6b7280';
-          }
-          
-          return {
-            id: area.id,
-            nombre: area.nombre,
-            icono: icono,
-            color: color,
-            bgColor: `${color}15`,
-            descripcion: descripcion,
-            codigo: area.codigo
-          };
-        });
-        
-        setAreasDestino(areasConIconos);
-        const almacen = areasConIconos.find(a => a.nombre === 'Almacén');
-        if (almacen) {
-          setResultadoInspeccion(prev => ({ ...prev, areaDestino: almacen.nombre }));
-        }
-      }
-    } catch (error) {
-      console.error('Error cargando áreas:', error);
-    }
-  };
+  const cargarLotes = useCallback(() => {
+    const pendientes = DEMO_DATA.lotes.filter(l => 
+      l.area_actual === 'Calidad' && l.estado === 'pendiente'
+    );
+    const inspeccionados = DEMO_DATA.lotes.filter(l => 
+      l.estado === 'inspeccionado'
+    );
+    const historialData = DEMO_DATA.lotes.filter(l => 
+      l.estado === 'completado'
+    );
+    
+    setLotesPendientes(pendientes);
+    setLotesInspeccionados(inspeccionados);
+    setHistorial(historialData);
+  }, []);
 
   // ================ FUNCIONES ================
   const mostrarMensaje = useCallback((texto, tipo = 'info') => {
@@ -227,59 +169,43 @@ const CalidadDashboard = () => {
     setMaquinaSeleccionada(null);
     setFiltro('pendientes');
     localStorage.removeItem('inspectorCalidad');
-    if (wsRef.current) wsRef.current.close();
     mostrarMensaje('👋 Sesión cerrada', 'info');
   };
 
-  const cargarLotes = async () => {
-    try {
-      const response = await fetch(`${API_URL}/lotes`);
-      if (response.ok) {
-        const data = await response.json();
-        const pendientes = data.filter(l => {
-          const area = l.areaActual || l.area_actual;
-          return area === 'Calidad' && l.estado !== 'completado' && l.estado !== 'inspeccionado';
-        });
-        const inspeccionados = data.filter(l => l.resultado_inspeccion || l.resultadoInspeccion);
-        const historialData = data.filter(l => l.estado === 'completado');
-        
-        setLotesPendientes(pendientes);
-        setLotesInspeccionados(inspeccionados);
-        setHistorial(historialData);
-      }
-    } catch (error) {
-      console.error('Error cargando lotes:', error);
+  // ================ LOGIN DE INSPECTOR (DEMO) ================
+  const loginInspector = async (codigo) => {
+    if (!codigo) {
+      mostrarMensaje('❌ Ingrese un código de inspector', 'error');
+      return;
     }
-  };
-
-  // ================ WEBSOCKET ================
-  const iniciarWebSocket = () => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
     
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
+    setLoading(true);
     
-    ws.onopen = () => console.log('✅ WebSocket Calidad conectado');
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'MOVIMIENTO_LOTE') {
-          cargarLotes();
-          if (data.data.hacia === 'Calidad') {
-            setUltimoLlegado({ lote: data.data.loteCodigo, timestamp: new Date() });
-            agregarNotificacionLlegada(`📋 Lote ${data.data.loteCodigo} ha llegado a Calidad`, 'info');
-            setTimeout(() => setUltimoLlegado(null), 5000);
-          }
-        }
-        if (data.type === 'NUEVO_LOTE_CALIDAD') {
-          cargarLotes();
-          agregarNotificacionLlegada(`📋 Nuevo lote en Calidad`, 'info');
-        }
-      } catch (error) {
-        console.error('Error:', error);
+    // Simular delay de red
+    await new Promise(resolve => setTimeout(resolve, 600));
+    
+    const inspector = inspectoresRegistrados.find(
+      i => i.codigo === codigo.toUpperCase()
+    );
+    
+    if (inspector) {
+      setInspectorActual(inspector);
+      localStorage.setItem('inspectorCalidad', JSON.stringify(inspector));
+      cargarLotes();
+      mostrarMensaje(`✅ Bienvenido ${inspector.nombre}`, 'exito');
+      agregarNotificacion(`🔍 ${inspector.nombre} ha iniciado sesión en Calidad`, 'success');
+      
+      if (loteEnEspera) {
+        setLoteSeleccionado(loteEnEspera);
+        setShowModalInspeccionar(true);
+        setLoteEnEspera(null);
+        setPasoEscaneo('lote');
       }
-    };
-    ws.onclose = () => setTimeout(() => iniciarWebSocket(), 5000);
+    } else {
+      mostrarMensaje('❌ Código de inspector no válido. Usa QC001, QC002 o QC003', 'error');
+    }
+    
+    setLoading(false);
   };
 
   // ================ PROCESAR ESCANEO ================
@@ -291,7 +217,7 @@ const CalidadDashboard = () => {
     setTimeout(() => setAnimacionActiva(false), 500);
     
     if (pasoEscaneo === 'lote') {
-      const lotePendiente = lotesPendientes.find(l => l.codigo === codigo || l.id === codigo);
+      const lotePendiente = lotesPendientes.find(l => l.codigo === codigo || l.id.toString() === codigo);
       
       if (lotePendiente) {
         setMensajeEscaner(`✅ Lote ${lotePendiente.codigo} encontrado. Ahora escanea tu carnet`);
@@ -329,7 +255,7 @@ const CalidadDashboard = () => {
     }
   };
 
-  // ================ INSPECCIONAR LOTE Y MOVER AL ÁREA SELECCIONADA ================
+  // ================ INSPECCIONAR LOTE (DEMO) ================
   const inspeccionarLote = async () => {
     if (!loteSeleccionado) return;
     
@@ -351,7 +277,6 @@ const CalidadDashboard = () => {
       return;
     }
     
-    // Si el área destino es PLOTTER, validar que se seleccionó una máquina
     if (areaSeleccionada.nombre === 'Plotter') {
       if (!maquinaSeleccionada) {
         mostrarMensaje('❌ Debes seleccionar una máquina Plotter específica para este lote', 'error');
@@ -364,62 +289,57 @@ const CalidadDashboard = () => {
     try {
       setLoading(true);
       
-      // ✅ PAYLOAD CORREGIDO PARA EL ENDPOINT DE MOVER LOTE
-      const payload = {
-        areaDestino: areaSeleccionada.nombre,
-        operador: inspectorActual.nombre,
-        inspector: inspectorActual.nombre,
-        resultado: calidadFinal,
-        puntaje: puntajeTotal,
+      // Simular delay
+      await new Promise(resolve => setTimeout(resolve, 800));
+      
+      // Crear lote inspeccionado
+      const loteInspeccionado = {
+        ...loteSeleccionado,
+        estado: 'inspeccionado',
+        resultadoInspeccion: calidadFinal,
         nivelCalidad: nivelCalidad,
-        defectos: JSON.stringify(resultadoInspeccion.defectos),
-        observaciones: resultadoInspeccion.observaciones
+        puntajeCalidad: puntajeTotal,
+        inspectorNombre: inspectorActual.nombre,
+        observaciones: resultadoInspeccion.observaciones,
+        area_actual: areaSeleccionada.nombre,
+        maquinaDestino: areaSeleccionada.nombre === 'Plotter' ? maquinaSeleccionada?.nombre : null,
+        fechaInspeccion: new Date().toISOString()
       };
       
-      console.log('📤 Enviando inspección:', payload);
+      // Actualizar estados
+      setLotesPendientes(prev => prev.filter(l => l.id !== loteSeleccionado.id));
+      setLotesInspeccionados(prev => [loteInspeccionado, ...prev]);
       
-      const response = await fetch(`${API_URL}/lotes/${loteSeleccionado.id}/mover`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      
-      if (response.ok) {
-        const loteActualizado = await response.json();
-        
-        // Si se asignó a una máquina de Plotter, mostrar mensaje especial
-        if (areaSeleccionada.nombre === 'Plotter' && maquinaSeleccionada) {
-          agregarNotificacion(`🖨️ Lote ${loteSeleccionado.codigo} asignado a ${maquinaSeleccionada.nombre} en Plotter`, 'success');
-          mostrarMensaje(`✅ Lote ${loteSeleccionado.codigo} ${calidadFinal} → Asignado a ${maquinaSeleccionada.nombre} en ${areaSeleccionada.nombre}`, 'exito');
-        } else {
-          mostrarMensaje(`✅ Lote ${loteSeleccionado.codigo} ${calidadFinal} → Enviado a ${areaSeleccionada.nombre}`, 'exito');
-        }
-        
-        setLotesPendientes(prev => prev.filter(l => l.id !== loteSeleccionado.id));
-        setLotesInspeccionados(prev => [{
-          ...loteSeleccionado,
-          ...loteActualizado,
-          inspectorNombre: inspectorActual.nombre,
-          resultadoInspeccion: calidadFinal,
-          nivelCalidad: nivelCalidad,
-          puntajeCalidad: puntajeTotal,
-          observaciones: resultadoInspeccion.observaciones,
-          maquinaDestino: areaSeleccionada.nombre === 'Plotter' ? maquinaSeleccionada?.nombre : null,
-          fechaInspeccion: new Date().toISOString()
-        }, ...prev]);
-        
-        const almacen = areasDestino.find(a => a.nombre === 'Almacén');
-        setResultadoInspeccion({
-          aprobado: true,
-          observaciones: '',
-          areaDestino: almacen?.nombre || 'Almacén',
-          defectos: { tono: 0, textura: 0, color: 0, dimension: 0, acabado: 0 }
-        });
-        setMaquinaSeleccionada(null);
-      } else {
-        const error = await response.json();
-        mostrarMensaje(`❌ Error: ${error.error || 'No se pudo mover el lote'}`, 'error');
+      // Actualizar datos demo
+      const index = DEMO_DATA.lotes.findIndex(l => l.id === loteSeleccionado.id);
+      if (index !== -1) {
+        DEMO_DATA.lotes[index] = loteInspeccionado;
       }
+      
+      // Actualizar máquina si es Plotter
+      if (areaSeleccionada.nombre === 'Plotter' && maquinaSeleccionada) {
+        const maquinaIndex = DEMO_DATA.maquinasPlotter.findIndex(m => m.id === maquinaSeleccionada.id);
+        if (maquinaIndex !== -1) {
+          DEMO_DATA.maquinasPlotter[maquinaIndex].estado = 'ocupada';
+          DEMO_DATA.maquinasPlotter[maquinaIndex].lote_actual = loteSeleccionado.codigo;
+          setMaquinasPlotter([...DEMO_DATA.maquinasPlotter]);
+          agregarNotificacion(`🖨️ Lote ${loteSeleccionado.codigo} asignado a ${maquinaSeleccionada.nombre} en Plotter`, 'success');
+        }
+        mostrarMensaje(`✅ Lote ${loteSeleccionado.codigo} ${calidadFinal} → Asignado a ${maquinaSeleccionada.nombre} en ${areaSeleccionada.nombre}`, 'exito');
+      } else {
+        mostrarMensaje(`✅ Lote ${loteSeleccionado.codigo} ${calidadFinal} → Enviado a ${areaSeleccionada.nombre}`, 'exito');
+      }
+      
+      // Resetear formulario
+      const almacen = areasDestino.find(a => a.nombre === 'Almacén');
+      setResultadoInspeccion({
+        aprobado: true,
+        observaciones: '',
+        areaDestino: almacen?.nombre || 'Almacén',
+        defectos: { tono: 0, textura: 0, color: 0, dimension: 0, acabado: 0 }
+      });
+      setMaquinaSeleccionada(null);
+      
     } catch (error) {
       console.error('Error al inspeccionar lote:', error);
       mostrarMensaje('❌ Error al inspeccionar lote', 'error');
@@ -430,7 +350,7 @@ const CalidadDashboard = () => {
     }
   };
 
-  // ================ EXPORTAR ================
+  // ================ EXPORTAR A EXCEL ================
   const exportarAExcel = () => {
     const dataToExport = filtro === 'pendientes' ? lotesPendientes : 
                          filtro === 'inspeccionados' ? lotesInspeccionados : historial;
@@ -443,7 +363,7 @@ const CalidadDashboard = () => {
       'Resultado': lote.resultadoInspeccion || 'Pendiente',
       'Nivel Calidad': lote.nivelCalidad || '-',
       'Puntaje': lote.puntajeCalidad || '-',
-      'Área Destino': lote.areaActual || '-',
+      'Área Destino': lote.area_actual || '-',
       'Máquina Plotter': lote.maquinaDestino || '-',
       'Inspector': lote.inspectorNombre || '-',
       'Observaciones': lote.observaciones || '-'
@@ -480,18 +400,43 @@ const CalidadDashboard = () => {
 
   // ================ EFECTOS ================
   useEffect(() => {
-    cargarAreas();
-    cargarInspectores();
-    cargarMaquinasPlotter();
+    cargarDatosIniciales();
     
     const inspectorGuardado = localStorage.getItem('inspectorCalidad');
     if (inspectorGuardado) {
-      const inspector = JSON.parse(inspectorGuardado);
-      setInspectorActual(inspector);
-      cargarLotes();
-      iniciarWebSocket();
+      try {
+        const inspector = JSON.parse(inspectorGuardado);
+        setInspectorActual(inspector);
+        cargarLotes();
+      } catch (e) {
+        localStorage.removeItem('inspectorCalidad');
+      }
     }
-  }, []);
+    
+    // Simular llegada de lote cada 30 segundos
+    const interval = setInterval(() => {
+      if (inspectorActual && Math.random() > 0.7) {
+        const nuevoLote = {
+          id: Date.now(),
+          codigo: `LOT-${String(Math.floor(Math.random() * 900) + 100)}`,
+          producto: ['Camiseta', 'Taza', 'Gorra', 'Lona'][Math.floor(Math.random() * 4)],
+          cliente: `Cliente ${String.fromCharCode(65 + Math.floor(Math.random() * 26))}`,
+          cantidad: Math.floor(Math.random() * 200) + 10,
+          area_actual: 'Calidad',
+          estado: 'pendiente',
+          disenador_nombre: ['Carlos', 'Ana', 'María', 'Pedro'][Math.floor(Math.random() * 4)]
+        };
+        
+        DEMO_DATA.lotes.push(nuevoLote);
+        cargarLotes();
+        setUltimoLlegado({ lote: nuevoLote.codigo, timestamp: new Date() });
+        agregarNotificacionLlegada(`📋 Nuevo lote ${nuevoLote.codigo} en Calidad`, 'info');
+        setTimeout(() => setUltimoLlegado(null), 5000);
+      }
+    }, 30000);
+    
+    return () => clearInterval(interval);
+  }, [cargarDatosIniciales, cargarLotes, inspectorActual]);
 
   // ================ RENDER ================
   return (
@@ -535,7 +480,7 @@ const CalidadDashboard = () => {
             {inspectorActual && (
               <div className="connection-status live">
                 <span className="pulse-dot"></span>
-                <span>{wsConectado ? 'EN VIVO' : 'DEMO'}</span>
+                <span>{wsConectado ? 'EN VIVO' : 'MODO DEMO'}</span>
               </div>
             )}
           </div>
@@ -563,12 +508,15 @@ const CalidadDashboard = () => {
                 value={codigoInspector}
                 onChange={(e) => setCodigoInspector(e.target.value.toUpperCase())}
                 onKeyPress={(e) => e.key === 'Enter' && loginInspector(codigoInspector)}
-                placeholder="Ej: QC001"
+                placeholder="Ej: QC001, QC002, QC003"
                 disabled={loading}
               />
               <button className="login-btn" onClick={() => loginInspector(codigoInspector)} disabled={loading}>
                 {loading ? <span className="spinner"></span> : 'Ingresar →'}
               </button>
+            </div>
+            <div className="login-hint">
+              <small>💡 Códigos demo: QC001, QC002, QC003</small>
             </div>
           </div>
         </div>
@@ -687,7 +635,7 @@ const CalidadDashboard = () => {
                         <div>📦 Cantidad: {lote.cantidad || 0} uds</div>
                         {lote.nivelCalidad && <div>⭐ Calidad: {lote.nivelCalidad}</div>}
                         {lote.puntajeCalidad && <div>📊 Puntaje: {lote.puntajeCalidad}%</div>}
-                        {lote.areaActual && lote.areaActual !== 'Calidad' && <div>📍 Destino: {lote.areaActual}</div>}
+                        {lote.area_actual && lote.area_actual !== 'Calidad' && <div>📍 Destino: {lote.area_actual}</div>}
                       </div>
                       {lote.observaciones && <div className="observaciones-text">📝 {lote.observaciones}</div>}
                     </div>
@@ -710,7 +658,7 @@ const CalidadDashboard = () => {
                       <td>{lote.cantidad || 0}</td>
                       <td>{lote.resultadoInspeccion === 'APROBADO' ? '✅ Aprobado' : lote.resultadoInspeccion === 'RECHAZADO' ? '❌ Rechazado' : '⏳ Pendiente'}</td>
                       <td>{lote.nivelCalidad || '-'}</td>
-                      <td>{lote.areaActual !== 'Calidad' ? lote.areaActual : '-'}</td>
+                      <td>{lote.area_actual !== 'Calidad' ? lote.area_actual : '-'}</td>
                       <td>{lote.maquinaDestino || '-'}</td>
                       <td>{lote.inspectorNombre || '-'}</td>
                     </tr>
@@ -788,7 +736,7 @@ const CalidadDashboard = () => {
               <div className="calidad-resumen">
                 <div className="resumen-item">
                   <span>📊 Puntaje Total:</span>
-                  <strong>{(resultadoInspeccion.defectos.tono + resultadoInspeccion.defectos.textura + resultadoInspeccion.defectos.color + resultadoInspeccion.defectos.dimension + resultadoInspeccion.defectos.acabado) / 5}%</strong>
+                  <strong>{Math.round((resultadoInspeccion.defectos.tono + resultadoInspeccion.defectos.textura + resultadoInspeccion.defectos.color + resultadoInspeccion.defectos.dimension + resultadoInspeccion.defectos.acabado) / 5)}%</strong>
                 </div>
               </div>
             </div>

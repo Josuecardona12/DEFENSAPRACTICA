@@ -6,7 +6,7 @@ const http = require('http');
 const WebSocket = require('ws');
 require('dotenv').config();
 
-const app = express();
+const app = express();{}
 const port = process.env.PORT || 5001;
 
 app.use(cors({
@@ -16,8 +16,12 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// ============================================
+// CONEXIÓN A SQL SERVER LOCAL
+// ============================================
+const sql = require('mssql/msnodesqlv8');
 const dbConfig = {
-    connectionString: 'Server=AZRSUPPLYDB01\\SUPPLYPLANING;Database=Production_Testing;User Id=usuario_prod;Password=Pass#2520!!;TrustServerCertificate=true;Encrypt=false;',
+    connectionString: 'Server=localhost\\SQLEXPRESS;Database=Production_Testing;Trusted_Connection=true;TrustServerCertificate=true;Encrypt=false;',
     options: { encrypt: false, trustServerCertificate: true, enableArithAbort: true }
 };
 
@@ -88,7 +92,6 @@ async function registrarMovimiento(loteId, loteCodigo, areaOrigen, areaDestino, 
     try {
         if (!areaDestino) areaDestino = 'Sistema';
         
-        // Determinar si es reingreso (ya pasó por esta área)
         let reingreso = esReingreso;
         let numeroReingreso = 0;
         
@@ -99,7 +102,6 @@ async function registrarMovimiento(loteId, loteCodigo, areaOrigen, areaDestino, 
                 .query(`SELECT COUNT(*) AS v FROM movimientos_unificados WHERE lote_id = @loteId AND area_destino = @area`);
             if (h.recordset[0].v > 0) {
                 reingreso = true;
-                // Contar cuántos reingresos ha tenido a esta área
                 const reingresosCount = await pool.request()
                     .input('loteId', sql.Int, loteId)
                     .input('area', sql.VarChar, areaDestino)
@@ -108,7 +110,6 @@ async function registrarMovimiento(loteId, loteCodigo, areaOrigen, areaDestino, 
             }
         }
         
-        // Calcular tiempo en área anterior
         let tiempo = null;
         if (areaOrigen) {
             const u = await pool.request()
@@ -583,7 +584,6 @@ app.post('/api/rh/ingresar-lote', async (req, res) => {
     res.json({ success: true });
 });
 
-// ✅ ENDPOINT MEJORADO PARA RH - CON REPOSICIÓN Y REINGRESO
 app.post('/api/rh/mover-lote', async (req, res) => {
     const { loteId, areaDestino, operadorNombre, motivo, tipoMovimiento, observaciones } = req.body;
     
@@ -608,7 +608,6 @@ app.post('/api/rh/mover-lote', async (req, res) => {
             tiempo = Math.floor((new Date() - new Date(loteData.fecha_ingreso_rh)) / 60000);
         }
         
-        // Verificar si el lote ya ha estado en el área destino (para reingreso)
         const historial = await pool.request()
             .input('loteId', sql.Int, loteId)
             .input('area', sql.VarChar, areaDestino)
@@ -616,7 +615,6 @@ app.post('/api/rh/mover-lote', async (req, res) => {
         
         const esReingreso = historial.recordset[0].visitas > 0;
         
-        // Determinar el tipo de movimiento
         let tipoMov = tipoMovimiento || 'normal';
         let motivoFinal = motivo || '';
         
@@ -730,7 +728,6 @@ app.post('/api/lotes', async (req, res) => {
     res.json({ success: true, id: r.recordset[0].id });
 });
 
-// MOVER LOTE - MEJORADO CON TIPO DE MOVIMIENTO
 app.put('/api/lotes/:id/mover', async (req, res) => {
     const { areaDestino, areaNombre, operador, inspector, resultado, puntaje, nivelCalidad, defectos, tipoMovimiento, motivo } = req.body;
     const destino = areaDestino || areaNombre;
@@ -743,7 +740,6 @@ app.put('/api/lotes/:id/mover', async (req, res) => {
     
     const a = antes.recordset[0];
     
-    // Verificar si es reingreso (el lote ya estuvo en esta área)
     const historial = await pool.request()
         .input('loteId', sql.Int, req.params.id)
         .input('area', sql.VarChar, destino)
@@ -926,11 +922,10 @@ app.get('/api/areas/:nombre/historial', async (req, res) => {
         res.json({ success: false, error: error.message });
     }
 });
+
 // ============================================
 // MICELANIOS (MISCELÁNEOS)
 // ============================================
-
-// Login para Micelanios
 app.post('/api/micelanios/supervisor/login', async (req, res) => {
     const e = await loginEmpleado(req.body.codigo, 'supervisor', 'micelanios');
     if (!e) return res.status(401).json({ success: false, message: 'Código inválido' });
@@ -943,7 +938,6 @@ app.post('/api/micelanios/operador/login', async (req, res) => {
     res.json({ success: true, operador: e });
 });
 
-// Obtener lotes de Micelanios
 app.get('/api/micelanios/lotes', async (req, res) => {
     await connectDB();
     try {
@@ -972,7 +966,6 @@ app.get('/api/micelanios/lotes', async (req, res) => {
     }
 });
 
-// Lotes pendientes
 app.get('/api/micelanios/lotes-pendientes', async (req, res) => {
     await connectDB();
     try {
@@ -986,7 +979,6 @@ app.get('/api/micelanios/lotes-pendientes', async (req, res) => {
     }
 });
 
-// Producción activa
 app.get('/api/micelanios/produccion-activa', async (req, res) => {
     await connectDB();
     try {
@@ -999,7 +991,6 @@ app.get('/api/micelanios/produccion-activa', async (req, res) => {
     }
 });
 
-// Operadores y supervisores
 app.get('/api/micelanios/operadores', async (req, res) => { 
     await connectDB(); 
     res.json(await getEmpleados('micelanios', 'operador')); 
@@ -1010,7 +1001,6 @@ app.get('/api/micelanios/supervisores', async (req, res) => {
     res.json(await getEmpleados('micelanios', 'supervisor')); 
 });
 
-// Estadísticas
 app.get('/api/micelanios/estadisticas', async (req, res) => {
     await connectDB();
     try {
@@ -1035,7 +1025,6 @@ app.get('/api/micelanios/estadisticas', async (req, res) => {
     }
 });
 
-// Crear/registrar lote en Micelanios
 app.post('/api/micelanios/lotes', async (req, res) => {
     const { codigo, producto, cliente, cantidad, prioridad, areaActual, operadorNombre } = req.body;
     await connectDB();
@@ -1079,7 +1068,6 @@ app.post('/api/micelanios/lotes', async (req, res) => {
     }
 });
 
-// Asignar lote a máquina
 app.post('/api/micelanios/asignar-lote', async (req, res) => {
     const { loteId, loteCodigo, maquinaId, maquinaNombre, supervisorId, supervisorNombre, operadorId } = req.body;
     await connectDB();
@@ -1128,12 +1116,10 @@ app.post('/api/micelanios/asignar-lote', async (req, res) => {
     }
 });
 
-// Finalizar producción
 app.put('/api/micelanios/finalizar-produccion/:id', async (req, res) => {
     await finalizarProduccion(req, res, 'Micelanios');
 });
 
-// Historial de máquina
 app.get('/api/micelanios/produccion-maquina/:id', async (req, res) => {
     await connectDB();
     try {
@@ -1145,7 +1131,46 @@ app.get('/api/micelanios/produccion-maquina/:id', async (req, res) => {
         res.json([]);
     }
 });
+// ============================================
+// REPORTES MÍNIMOS (para evitar errores 404)
+// ============================================
 
+app.get('/api/reportes/metricas-tiempo-real', async (req, res) => {
+    await connectDB();
+    try {
+        const metricas = {
+            lotesEnProduccion: 0,
+            eficienciaGlobal: 0,
+            tiempoPromedio: 0
+        };
+        res.json({ success: true, metricas });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+app.get('/api/reportes/graficos/produccion', async (req, res) => {
+    await connectDB();
+    try {
+        const data = {
+            labels: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'],
+            values: [0, 0, 0, 0, 0, 0]
+        };
+        res.json({ success: true, data });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+app.get('/api/reportes/json', async (req, res) => {
+    await connectDB();
+    try {
+        const reportes = [];
+        res.json({ success: true, reportes });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
 // ============================================
 // INICIO DEL SERVIDOR
 // ============================================

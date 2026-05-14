@@ -1,8 +1,36 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './Micelanios.css';
 
-const API_URL = 'http://localhost:5001/api';
-const WS_URL = 'ws://localhost:5002';
+// ============================================
+// DATOS DEMO
+// ============================================
+const LOTES_DEMO = [
+  { id: 1, codigo: 'LOTE-MIC-001', registros_count: 15, created_at: '2026-05-10T08:00:00', color_hex: '#3b82f6', icono: '📦' },
+  { id: 2, codigo: 'LOTE-MIC-002', registros_count: 8, created_at: '2026-05-11T10:30:00', color_hex: '#10b981', icono: '📦' },
+  { id: 3, codigo: 'LOTE-MIC-003', registros_count: 22, created_at: '2026-05-12T07:15:00', color_hex: '#f59e0b', icono: '📦' },
+];
+
+const generarRegistrosDemo = (loteId) => {
+  const tipos = ['Twill', 'Logos', 'Paneles', 'Mangas', 'Insert', 'Especiales'];
+  const areas = ['Recepción', 'Diseño', 'Plotter', 'Corte', 'Sublimado', 'Calidad', 'Almacén'];
+  const registros = [];
+  
+  for (let i = 0; i < 12; i++) {
+    registros.push({
+      id: loteId * 100 + i,
+      registro_id: loteId * 100 + i,
+      codigo: `MIC-${loteId}${String(i).padStart(3, '0')}`,
+      tipo: tipos[Math.floor(Math.random() * tipos.length)],
+      area_origen: areas[Math.floor(Math.random() * areas.length)],
+      area_destino: areas[Math.floor(Math.random() * areas.length)],
+      cantidad: Math.floor(Math.random() * 10) + 1,
+      prioridad: ['alta', 'media', 'baja'][Math.floor(Math.random() * 3)],
+      created_at: new Date(Date.now() - Math.random() * 86400000 * 7).toISOString(),
+      observaciones: ''
+    });
+  }
+  return registros;
+};
 
 const Micelanios = () => {
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -12,7 +40,7 @@ const Micelanios = () => {
   const [areaDestino, setAreaDestino] = useState('');
   const [cantidad, setCantidad] = useState(1);
   const [observaciones, setObservaciones] = useState('');
-  const [loteActivo, setLoteActivo] = useState(null);
+  const [loteActivo, setLoteActivo] = useState('1');
   const [loteDetalle, setLoteDetalle] = useState(null);
   const [mensaje, setMensaje] = useState('');
   const [tipoMensaje, setTipoMensaje] = useState('');
@@ -23,30 +51,29 @@ const Micelanios = () => {
   const [loading, setLoading] = useState(false);
   const [modoOscuro, setModoOscuro] = useState(false);
   const [notificaciones, setNotificaciones] = useState([]);
+  const [ultimoMovimiento, setUltimoMovimiento] = useState(null);
   
-  const [lotes, setLotes] = useState([]);
-  const [registros, setRegistros] = useState([]);
-  const [areas, setAreas] = useState([]);
-  const [estadisticas, setEstadisticas] = useState({
-    totalLotes: 0, totalRegistros: 0, registrosHoy: 0,
-    lotesActivos: 0, topAreas: [], topTipos: []
+  const [lotes, setLotes] = useState(LOTES_DEMO);
+  const [todosRegistros, setTodosRegistros] = useState(() => {
+    const all = {};
+    LOTES_DEMO.forEach(l => { all[l.id] = generarRegistrosDemo(l.id); });
+    return all;
   });
-  
-  const [conectado, setConectado] = useState(false);
-  const wsRef = useRef(null);
+  const [registros, setRegistros] = useState(todosRegistros['1'] || []);
+  const [estadisticas, setEstadisticas] = useState({
+    totalLotes: 3, totalRegistros: 35, registrosHoy: 8, lotesActivos: 3,
+    topAreas: [['Sublimado', 8], ['Calidad', 6], ['Diseño', 5], ['Plotter', 4], ['Almacén', 3]],
+    topTipos: [['Twill', 10], ['Logos', 8], ['Paneles', 6], ['Mangas', 5], ['Insert', 4]]
+  });
+
   const scannerRef = useRef(null);
 
-  const tiposMicelanio = [
-    'Twill', 'Logos', 'Paneles', 'Mangas', 'Insert', 'Especiales', 'Personalizado'
-  ];
+  const tiposMicelanio = ['Twill', 'Logos', 'Paneles', 'Mangas', 'Insert', 'Especiales', 'Personalizado'];
+  const areasDisponibles = ['Recepción', 'Diseño', 'Plotter', 'Corte', 'Sublimado', 'Colorimetría', 'Preparacion', 'Calidad', 'RH', 'Logística', 'Almacén', 'Incompleto'];
 
-  const areasDisponibles = [
-    'Recepción', 'Diseño', 'Plotter', 'Corte', 'Sublimado', 
-    'Colorimetría', 'Preparacion', 'Calidad', 'RH', 'Logística', 'Almacén', 'Incompleto'
-  ];
-
+  // ================ UTILITARIAS ================
   const mostrarNotificacion = useCallback((texto, tipo = 'info') => {
-    const id = Date.now() + Math.random();
+    const id = Date.now();
     setNotificaciones(prev => [...prev.slice(-3), { id, mensaje: texto, tipo }]);
     setTimeout(() => setNotificaciones(prev => prev.filter(n => n.id !== id)), 3500);
   }, []);
@@ -57,419 +84,526 @@ const Micelanios = () => {
     setTimeout(() => setMensaje(''), 3000);
   }, []);
 
-  const formatDate = (date) => {
-    return date.toLocaleDateString('es-ES', {
-      weekday: 'long', day: 'numeric', month: 'long'
-    }).replace(/^\w/, c => c.toUpperCase());
-  };
+  const formatDate = (date) => date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase());
+  const formatTime = (date) => date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-  const formatTime = (date) => {
-    return date.toLocaleTimeString('es-ES', {
-      hour: '2-digit', minute: '2-digit', second: '2-digit'
+  // ================ ACTUALIZAR ESTADÍSTICAS ================
+  const actualizarEstadisticas = useCallback((lotesData, registrosData) => {
+    const totalReg = Object.values(registrosData).reduce((s, r) => s + r.length, 0);
+    const areasCount = {};
+    const tiposCount = {};
+    
+    Object.values(registrosData).flat().forEach(reg => {
+      areasCount[reg.area_destino] = (areasCount[reg.area_destino] || 0) + 1;
+      tiposCount[reg.tipo] = (tiposCount[reg.tipo] || 0) + 1;
     });
-  };
 
-  const formatFechaCompleta = (fecha) => {
-    if (!fecha) return '-';
-    return new Date(fecha).toLocaleString('es-ES', {
-      day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit'
+    setEstadisticas({
+      totalLotes: lotesData.length,
+      totalRegistros: totalReg,
+      registrosHoy: Math.floor(Math.random() * 10) + 3,
+      lotesActivos: lotesData.filter(l => (l.registros_count || 0) > 0).length,
+      topAreas: Object.entries(areasCount).sort((a, b) => b[1] - a[1]).slice(0, 5),
+      topTipos: Object.entries(tiposCount).sort((a, b) => b[1] - a[1]).slice(0, 5)
     });
-  };
-
-  const fetchAPI = useCallback(async (url, options = {}) => {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-      const response = await fetch(url, { ...options, signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text = await response.text();
-      try {
-        return JSON.parse(text);
-      } catch {
-        throw new Error('Respuesta no válida del servidor');
-      }
-    } catch (error) {
-      console.error(`Error en ${url}:`, error);
-      throw error;
-    }
   }, []);
 
-  const cargarAreas = useCallback(async () => {
-    try {
-      const data = await fetchAPI(`${API_URL}/areas`);
-      setAreas(Array.isArray(data) ? data : []);
-    } catch (error) {
-      setAreas([]);
-    }
-  }, [fetchAPI]);
-
-  const cargarLotes = useCallback(async () => {
-    try {
-      const data = await fetchAPI(`${API_URL}/micelanios/lotes`);
-      console.log('📦 Lotes cargados:', data);
-      
-      let lotesArray = [];
-      
-      if (data?.success && data.lotes) {
-        lotesArray = data.lotes;
-      } else if (data?.success && data.pendientes) {
-        lotesArray = [...(data.pendientes || []), ...(data.enProduccion || [])];
-      } else if (Array.isArray(data)) {
-        lotesArray = data;
-      }
-      
-      setLotes(lotesArray);
-      
-      const totalRegistros = lotesArray.reduce((acc, l) => acc + (l.registros_count || 0), 0);
-      const registrosHoy = lotesArray.filter(l => {
-        const ultRegistro = l.ultimo_registro?.fecha || l.updated_at || l.created_at;
-        return ultRegistro && new Date(ultRegistro).toDateString() === new Date().toDateString();
-      }).length;
-      const lotesActivos = lotesArray.filter(l => (l.registros_count || 0) > 0).length;
-      
-      setEstadisticas(prev => ({
-        ...prev,
-        totalLotes: lotesArray.length,
-        totalRegistros,
-        registrosHoy,
-        lotesActivos
-      }));
-      
-      if (lotesArray.length > 0 && !loteActivo) {
-        setLoteActivo(lotesArray[0].id.toString());
-      }
-    } catch (error) {
-      console.error('Error cargando lotes:', error);
-      setLotes([]);
-    }
-  }, [fetchAPI]);
-
-  const cargarRegistros = useCallback(async () => {
-    if (!loteActivo) return;
-    
-    try {
-      const data = await fetchAPI(`${API_URL}/micelanios/registros/${loteActivo}`);
-      
-      let registrosArray = [];
-      if (data?.success) {
-        registrosArray = data.registros || [];
-      } else if (Array.isArray(data)) {
-        registrosArray = data;
-      }
-      
-      setRegistros(registrosArray);
-      
-      const areasCount = {};
-      const tiposCount = {};
-      
-      registrosArray.forEach(reg => {
-        const areaDest = reg.area_destino || reg.areaDestino || 'Desconocido';
-        const tipoReg = reg.tipo || 'Sin tipo';
-        areasCount[areaDest] = (areasCount[areaDest] || 0) + 1;
-        tiposCount[tipoReg] = (tiposCount[tipoReg] || 0) + 1;
-      });
-      
-      setEstadisticas(prev => ({
-        ...prev,
-        topAreas: Object.entries(areasCount).sort((a, b) => b[1] - a[1]).slice(0, 5),
-        topTipos: Object.entries(tiposCount).sort((a, b) => b[1] - a[1]).slice(0, 5)
-      }));
-    } catch (error) {
-      console.error('Error cargando registros:', error);
-      setRegistros([]);
-    }
-  }, [fetchAPI, loteActivo]);
-
-  const crearNuevoLote = useCallback(async () => {
+  // ================ CREAR LOTE ================
+  const crearNuevoLote = useCallback(() => {
     const nombreLote = nuevoLoteNombre.trim() || `LOTE-${Date.now().toString(36).toUpperCase()}`;
+    setLoading(true);
     
-    setLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/micelanios/lotes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          codigo: nombreLote, 
-          nombre: nombreLote,
-          producto: 'Varios',
-          cliente: 'Interno',
-          cantidad: 1,
-          prioridad: 'media',
-          areaActual: 'Micelanios'
-        })
-      });
+    setTimeout(() => {
+      const nuevoId = Date.now();
+      const nuevoLote = {
+        id: nuevoId,
+        codigo: nombreLote,
+        registros_count: 0,
+        created_at: new Date().toISOString(),
+        color_hex: `#${Math.floor(Math.random()*16777215).toString(16)}`,
+        icono: '📦'
+      };
       
-      const text = await response.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error('Respuesta del servidor no válida');
-      }
+      const nuevosLotes = [...lotes, nuevoLote];
+      const nuevosRegistros = { ...todosRegistros, [nuevoId]: [] };
       
-      if (data.success) {
-        await cargarLotes();
-        const nuevoId = data.id || data.lote?.id;
-        if (nuevoId) setLoteActivo(nuevoId.toString());
-        setMostrarModalLote(false);
-        setNuevoLoteNombre('');
-        mostrarMensaje(`✅ Lote ${nombreLote} creado`, 'exito');
-        mostrarNotificacion(`📦 Lote ${nombreLote} creado exitosamente`, 'exito');
-        setVista('registrar');
-      } else {
-        mostrarMensaje(`❌ ${data.mensaje || data.error || 'No se pudo crear'}`, 'error');
-      }
-    } catch (error) {
-      console.error('Error creando lote:', error);
-      mostrarMensaje('❌ Error de conexión con el servidor', 'error');
-    } finally {
+      setLotes(nuevosLotes);
+      setTodosRegistros(nuevosRegistros);
+      setLoteActivo(nuevoId.toString());
+      setRegistros([]);
+      setMostrarModalLote(false);
+      setNuevoLoteNombre('');
+      
+      actualizarEstadisticas(nuevosLotes, nuevosRegistros);
+      mostrarMensaje(`✅ Lote ${nombreLote} creado`, 'exito');
+      mostrarNotificacion(`📦 Lote ${nombreLote} creado exitosamente`, 'exito');
+      setVista('registrar');
+      
       setLoading(false);
-    }
-  }, [nuevoLoteNombre, fetchAPI, cargarLotes, mostrarMensaje, mostrarNotificacion]);
+    }, 400);
+  }, [nuevoLoteNombre, lotes, todosRegistros, actualizarEstadisticas, mostrarMensaje, mostrarNotificacion]);
 
-  const registrarMicelanio = useCallback(async () => {
-    if (!codigo.trim()) {
-      mostrarMensaje('Escanea o escribe un código', 'error');
-      scannerRef.current?.focus();
-      return;
-    }
-
-    if (!tipo) {
-      mostrarMensaje('Selecciona un tipo', 'error');
-      return;
-    }
-
-    if (!areaDestino) {
-      mostrarMensaje('Selecciona un destino', 'error');
-      return;
-    }
-
-    if (!loteActivo) {
-      mostrarMensaje('Crea o selecciona un lote primero', 'error');
-      setMostrarModalLote(true);
-      return;
-    }
+  // ================ REGISTRAR MICELÁNEO ================
+  const registrarMicelanio = useCallback(() => {
+    if (!codigo.trim()) { mostrarMensaje('Escanea o escribe un código', 'error'); return; }
+    if (!tipo) { mostrarMensaje('Selecciona un tipo', 'error'); return; }
+    if (!areaDestino) { mostrarMensaje('Selecciona un destino', 'error'); return; }
+    if (!loteActivo) { mostrarMensaje('Crea o selecciona un lote primero', 'error'); setMostrarModalLote(true); return; }
 
     setLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/micelanios/registros`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          loteId: parseInt(loteActivo),
-          codigo: codigo.trim().toUpperCase(),
-          tipo,
-          areaOrigen,
-          areaDestino,
-          cantidad,
-          observaciones: observaciones || null,
-          operador: 'Sistema'
-        })
-      });
-      
-      const text = await response.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error('Respuesta del servidor no válida');
-      }
-      
-      console.log('📝 Registro creado:', data);
-      
-      if (data.success) {
-        await cargarRegistros();
-        await cargarLotes();
-        mostrarMensaje('✅ Registro agregado', 'exito');
-        mostrarNotificacion(`📝 ${codigo} registrado en ${areaDestino}`, 'exito');
-        
-        setCodigo('');
-        setTipo('');
-        setAreaDestino('');
-        setCantidad(1);
-        setObservaciones('');
-        scannerRef.current?.focus();
-        
-        if (navigator.vibrate) navigator.vibrate(100);
-      } else {
-        mostrarMensaje(`❌ ${data.error || 'No se pudo registrar'}`, 'error');
-      }
-    } catch (error) {
-      console.error('Error registrando:', error);
-      mostrarMensaje('❌ Error de conexión', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [codigo, tipo, areaOrigen, areaDestino, cantidad, observaciones, loteActivo, cargarRegistros, cargarLotes, mostrarMensaje, mostrarNotificacion]);
-
-  const eliminarRegistro = useCallback(async (registroId) => {
-    if (!window.confirm('¿Eliminar este registro?')) return;
     
-    setLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/micelanios/registros/${registroId}`, {
-        method: 'DELETE'
-      });
+    setTimeout(() => {
+      const nuevoRegistro = {
+        id: Date.now(),
+        registro_id: Date.now(),
+        codigo: codigo.trim().toUpperCase(),
+        tipo,
+        area_origen: areaOrigen,
+        area_destino: areaDestino,
+        cantidad,
+        prioridad: 'media',
+        created_at: new Date().toISOString(),
+        observaciones
+      };
       
-      const text = await response.text();
-      let data;
-      try { data = JSON.parse(text); } catch { data = { success: response.ok }; }
+      const loteId = parseInt(loteActivo);
+      const registrosActualizados = [...(todosRegistros[loteId] || []), nuevoRegistro];
+      const nuevosRegistros = { ...todosRegistros, [loteId]: registrosActualizados };
+      const nuevosLotes = lotes.map(l => l.id === loteId ? { ...l, registros_count: (l.registros_count || 0) + 1 } : l);
       
-      if (data.success || response.ok) {
-        await cargarRegistros();
-        await cargarLotes();
-        mostrarMensaje('🗑️ Registro eliminado', 'info');
-      } else {
-        mostrarMensaje(`❌ ${data.error || 'Error'}`, 'error');
-      }
-    } catch (error) {
-      console.error('Error eliminando:', error);
-      mostrarMensaje('❌ Error de conexión', 'error');
-    } finally {
+      setTodosRegistros(nuevosRegistros);
+      setLotes(nuevosLotes);
+      setRegistros(registrosActualizados);
+      
+      actualizarEstadisticas(nuevosLotes, nuevosRegistros);
+      mostrarMensaje('✅ Registro agregado', 'exito');
+      mostrarNotificacion(`📝 ${codigo} registrado en ${areaDestino}`, 'exito');
+      
+      setCodigo('');
+      setTipo('');
+      setAreaDestino('');
+      setCantidad(1);
+      setObservaciones('');
       setLoading(false);
-    }
-  }, [cargarRegistros, cargarLotes, mostrarMensaje]);
+      
+      setUltimoMovimiento({ mensaje: `📝 ${codigo} → ${areaDestino}`, tipo: 'success' });
+      setTimeout(() => setUltimoMovimiento(null), 3000);
+      
+      setTimeout(() => scannerRef.current?.focus(), 100);
+    }, 300);
+  }, [codigo, tipo, areaOrigen, areaDestino, cantidad, observaciones, loteActivo, lotes, todosRegistros, actualizarEstadisticas, mostrarMensaje, mostrarNotificacion]);
 
-  const verDetalleLote = useCallback((loteId) => {
-    const lote = lotes.find(l => l.id.toString() === loteId);
-    if (lote) {
-      setLoteDetalle(lote);
-      setMostrarModalDetalle(true);
-    }
-  }, [lotes]);
+  // ================ ELIMINAR REGISTRO ================
+  const eliminarRegistro = useCallback((registroId) => {
+    const loteId = parseInt(loteActivo);
+    const nuevosReg = todosRegistros[loteId]?.filter(r => r.id !== registroId) || [];
+    const nuevosRegistros = { ...todosRegistros, [loteId]: nuevosReg };
+    const nuevosLotes = lotes.map(l => l.id === loteId ? { ...l, registros_count: Math.max(0, (l.registros_count || 1) - 1) } : l);
+    
+    setTodosRegistros(nuevosRegistros);
+    setLotes(nuevosLotes);
+    setRegistros(nuevosReg);
+    actualizarEstadisticas(nuevosLotes, nuevosRegistros);
+    mostrarMensaje('🗑️ Registro eliminado', 'info');
+  }, [loteActivo, lotes, todosRegistros, actualizarEstadisticas, mostrarMensaje]);
 
+  // ================ CAMBIAR LOTE ================
   const cambiarLoteActivo = useCallback((loteId) => {
     setLoteActivo(loteId);
+    setRegistros(todosRegistros[parseInt(loteId)] || []);
     mostrarMensaje('📦 Lote cambiado', 'info');
-  }, [mostrarMensaje]);
+  }, [todosRegistros, mostrarMensaje]);
 
+  // ================ SIMULAR ESCANEO ================
   const simularEscaneo = useCallback(() => {
-    const codigoBarras = `890${Math.floor(Math.random() * 10000000000)}`;
-    setCodigo(codigoBarras);
-    mostrarMensaje(`📷 Código: ${codigoBarras}`, 'info');
-    if (navigator.vibrate) navigator.vibrate(50);
+    const cod = `MIC${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`;
+    setCodigo(cod);
+    mostrarMensaje(`📷 Código: ${cod}`, 'info');
   }, [mostrarMensaje]);
 
-  useEffect(() => {
-    let reconnectTimer = null;
-    let mounted = true;
-
-    const connectWS = () => {
-      if (!mounted) return;
-      try {
-        if (wsRef.current?.readyState === WebSocket.OPEN) return;
-
-        const ws = new WebSocket(WS_URL);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          if (!mounted) return;
-          console.log('✅ WebSocket Micelanios conectado');
-          setConectado(true);
-        };
-
-        ws.onclose = () => {
-          if (!mounted) return;
-          setConectado(false);
-          reconnectTimer = setTimeout(connectWS, 5000);
-        };
-
-        ws.onerror = () => {
-          if (!mounted) return;
-          setConectado(false);
-        };
-
-        ws.onmessage = (event) => {
-          if (!mounted) return;
-          try {
-            const data = JSON.parse(event.data);
-            console.log('📨 Evento:', data.type);
-            
-            if (['NUEVO_LOTE_MICELANIOS', 'NUEVO_LOTE', 'LOTE_ACTUALIZADO'].includes(data.type)) {
-              cargarLotes();
-            }
-            
-            if (data.type === 'NUEVO_REGISTRO_MICELANEO') {
-              if (data.data?.loteId == loteActivo || data.data?.lote_id == loteActivo) {
-                cargarRegistros();
-              }
-              cargarLotes();
-            }
-            
-            if (data.type === 'MOVIMIENTO_LOTE') {
-              cargarLotes();
-            }
-          } catch (error) {
-            console.error('Error procesando mensaje WS:', error);
-          }
-        };
-      } catch (error) {
-        console.error('Error creando WebSocket:', error);
-      }
-    };
-
-    connectWS();
-
-    return () => {
-      mounted = false;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.close();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    cargarAreas();
-    cargarLotes();
-  }, []);
-
-  useEffect(() => {
-    if (loteActivo) cargarRegistros();
-  }, [loteActivo]);
-
+  // ================ EFECTOS ================
   useEffect(() => {
     scannerRef.current?.focus();
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const intervalo = setInterval(() => {
+      const areas = areasDisponibles;
+      const area = areas[Math.floor(Math.random() * areas.length)];
+      setUltimoMovimiento({ mensaje: `📍 Movimiento → ${area}`, tipo: 'info' });
+      setTimeout(() => setUltimoMovimiento(null), 3000);
+    }, 20000);
+    return () => clearInterval(intervalo);
+  }, []);
+
+  // ================ RENDER ================
   return (
-    <div className={`micelanios-container ${modoOscuro ? 'dark-mode' : ''}`}>
-      
-      <div className="notificaciones-wrapper">
+    <div style={{
+      minHeight: '100vh', background: modoOscuro ? '#0f172a' : '#f8fafc',
+      color: modoOscuro ? '#e2e8f0' : '#1e293b', padding: '20px',
+      fontFamily: "'Inter', system-ui, sans-serif", transition: 'all 0.3s'
+    }}>
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        .banner-demo { background: linear-gradient(135deg, #667eea, #764ba2); color: white; padding: 10px 20px; border-radius: 12px; margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 14px; }
+        
+        .header-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 16px 20px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .header-bar h1 { font-size: 22px; font-weight: 800; }
+        .header-time { font-size: 18px; font-weight: 700; font-family: monospace; }
+        .btn-icon { padding: 10px 14px; border-radius: 10px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; cursor: pointer; background: ${modoOscuro ? '#1e293b' : 'white'}; color: inherit; font-size: 16px; transition: all 0.2s; }
+        .btn-icon:hover { background: #3b82f6; color: white; border-color: #3b82f6; }
+        
+        .nav-tabs { display: flex; gap: 4px; background: ${modoOscuro ? '#1e293b' : '#e2e8f0'}; padding: 4px; border-radius: 12px; margin-bottom: 20px; }
+        .nav-tab { padding: 10px 20px; border: none; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 13px; background: transparent; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; transition: all 0.2s; }
+        .nav-tab.active { background: #3b82f6; color: white; }
+        
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+        .stat-card { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 12px; padding: 14px; display: flex; align-items: center; gap: 10px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .stat-icon { font-size: 28px; }
+        .stat-value { font-size: 22px; font-weight: 800; display: block; }
+        .stat-label { font-size: 11px; color: #94a3b8; }
+        
+        .card { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 14px; padding: 18px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; margin-bottom: 16px; }
+        .card-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+        
+        .scanner-section { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 20px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; margin-bottom: 16px; }
+        .scanner-input { width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; background: ${modoOscuro ? '#0f172a' : '#f8fafc'}; color: inherit; font-size: 16px; outline: none; margin: 10px 0; }
+        .scanner-input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.15); }
+        
+        .campos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 12px 0; }
+        .campo label { display: block; font-size: 11px; font-weight: 600; color: #94a3b8; margin-bottom: 4px; text-transform: uppercase; }
+        .campo select, .campo input { width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; background: ${modoOscuro ? '#0f172a' : '#f8fafc'}; color: inherit; font-size: 14px; }
+        
+        .cantidad-control { display: flex; align-items: center; gap: 8px; }
+        .cantidad-btn { width: 36px; height: 36px; border-radius: 8px; border: 1px solid #e2e8f0; cursor: pointer; background: white; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+        .cantidad-valor { font-size: 18px; font-weight: 700; min-width: 30px; text-align: center; }
+        
+        .btn-primary { padding: 14px 28px; background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: white; border: none; border-radius: 12px; cursor: pointer; font-weight: 700; font-size: 14px; width: 100%; margin-top: 12px; transition: all 0.2s; }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 25px rgba(59,130,246,0.3); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-secondary { padding: 8px 16px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; border-radius: 8px; cursor: pointer; background: ${modoOscuro ? '#1e293b' : 'white'}; color: inherit; font-weight: 600; font-size: 12px; transition: all 0.2s; }
+        .btn-secondary:hover { background: ${modoOscuro ? '#334155' : '#f1f5f9'}; }
+        
+        .lotes-grid, .registros-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+        .lote-card, .registro-card { background: ${modoOscuro ? '#0f172a' : '#f8fafc'}; border-radius: 12px; padding: 14px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; transition: all 0.2s; }
+        .lote-card:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,0,0,0.08); }
+        .lote-card.activo { border: 2px solid #3b82f6; background: rgba(59,130,246,0.05); }
+        .lote-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .lote-codigo { font-weight: 800; font-size: 14px; }
+        .lote-count { background: #3b82f6; color: white; padding: 2px 10px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+        .lote-actions { display: flex; gap: 6px; margin-top: 8px; }
+        .lote-activo-badge { text-align: center; padding: 4px; background: #dbeafe; color: #1e40af; border-radius: 6px; font-weight: 600; font-size: 11px; margin-top: 6px; }
+        
+        .registro-card { border-left: 3px solid #3b82f6; }
+        .registro-id { font-weight: 700; font-size: 13px; }
+        .registro-tipo { padding: 2px 8px; border-radius: 8px; font-size: 11px; background: #dbeafe; color: #1e40af; display: inline-block; margin: 4px 0; }
+        .registro-ruta { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 4px 0; }
+        .ruta-flecha { color: #94a3b8; }
+        .btn-delete { padding: 4px 8px; border: none; border-radius: 6px; cursor: pointer; background: #fee2e2; color: #ef4444; font-size: 14px; }
+        
+        .top-list { display: flex; flex-direction: column; gap: 8px; }
+        .top-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+        .top-name { width: 100px; font-weight: 600; }
+        .top-bar-container { flex: 1; height: 6px; background: ${modoOscuro ? '#334155' : '#e2e8f0'}; border-radius: 6px; overflow: hidden; }
+        .top-bar { height: 100%; border-radius: 6px; }
+        .top-count { font-weight: 700; min-width: 24px; text-align: right; }
+        
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 2000; backdrop-filter: blur(4px); }
+        .modal-box { background: white; border-radius: 20px; padding: 28px; max-width: 450px; width: 90%; position: relative; }
+        .modal-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer; background: #e2e8f0; font-size: 16px; }
+        .modal-box h3 { font-size: 18px; margin-bottom: 16px; }
+        .modal-input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #e2e8f0; font-size: 14px; outline: none; margin-bottom: 12px; }
+        .modal-input:focus { border-color: #3b82f6; }
+        .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+        
+        .notificaciones { position: fixed; top: 80px; right: 20px; z-index: 1500; display: flex; flex-direction: column; gap: 8px; }
+        .notif { padding: 12px 20px; border-radius: 30px; font-weight: 600; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,0.15); animation: slideIn 0.3s ease; display: flex; align-items: center; gap: 8px; color: white; }
+        .notif.success { background: #10b981; }
+        .notif.error { background: #ef4444; }
+        .notif.info { background: #3b82f6; }
+        @keyframes slideIn { from { transform: translateX(100px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        .movimiento-flotante { position: fixed; bottom: 20px; right: 20px; background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: white; padding: 12px 20px; border-radius: 30px; z-index: 1000; animation: slideUp 0.3s ease; font-weight: 500; }
+        @keyframes slideUp { from { transform: translateY(100px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .mensaje-flotante { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 1500; padding: 12px 24px; border-radius: 30px; font-weight: 600; box-shadow: 0 8px 30px rgba(0,0,0,0.15); }
+        .mensaje-flotante.exito { background: #10b981; color: white; }
+        .mensaje-flotante.error { background: #ef4444; color: white; }
+        .mensaje-flotante.info { background: #3b82f6; color: white; }
+        
+        @media (max-width: 768px) {
+          .campos-grid { grid-template-columns: 1fr; }
+          .lotes-grid, .registros-grid { grid-template-columns: 1fr; }
+        }
+      `}</style>
+
+      {/* BANNER DEMO */}
+      <div className="banner-demo">
+        🎯 MODO DEMO · Miceláneos · {estadisticas.totalLotes} lotes · {estadisticas.totalRegistros} registros
+      </div>
+
+      {/* NOTIFICACIONES */}
+      <div className="notificaciones">
         {notificaciones.map(n => (
-          <div key={n.id} className={`notificacion ${n.tipo}`}>
+          <div key={n.id} className={`notif ${n.tipo}`}>
             <span>{n.tipo === 'exito' ? '✅' : n.tipo === 'error' ? '❌' : 'ℹ️'}</span>
             <span>{n.mensaje}</span>
           </div>
         ))}
       </div>
 
+      {/* MENSAJE FLOTANTE */}
+      {mensaje && <div className={`mensaje-flotante ${tipoMensaje}`}>{mensaje}</div>}
+
+      {/* MOVIMIENTO */}
+      {ultimoMovimiento && <div className="movimiento-flotante">{ultimoMovimiento.mensaje}</div>}
+
+      {/* HEADER */}
+      <div className="header-bar">
+        <div>
+          <h1>📦 Miceláneos</h1>
+          <p style={{ fontSize: '12px', color: '#94a3b8' }}>{formatDate(currentTime)}</p>
+        </div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <span className="header-time">{formatTime(currentTime)}</span>
+          <button className="btn-icon" onClick={() => setModoOscuro(!modoOscuro)}>{modoOscuro ? '☀️' : '🌙'}</button>
+        </div>
+      </div>
+
+      {/* NAVEGACIÓN */}
+      <div className="nav-tabs">
+        <button className={`nav-tab ${vista === 'dashboard' ? 'active' : ''}`} onClick={() => setVista('dashboard')}>📊 Dashboard</button>
+        <button className={`nav-tab ${vista === 'registrar' ? 'active' : ''}`} onClick={() => setVista('registrar')}>✏️ Registrar</button>
+        <button className={`nav-tab ${vista === 'lotes' ? 'active' : ''}`} onClick={() => setVista('lotes')}>📋 Lotes</button>
+      </div>
+
+      {/* VISTA DASHBOARD */}
+      {vista === 'dashboard' && (
+        <div>
+          <div className="stats-grid">
+            {[
+              { icon: '📦', value: estadisticas.totalLotes, label: 'Lotes' },
+              { icon: '📝', value: estadisticas.totalRegistros, label: 'Registros' },
+              { icon: '📅', value: estadisticas.registrosHoy, label: 'Hoy' },
+              { icon: '⚡', value: estadisticas.lotesActivos, label: 'Activos' },
+            ].map(s => (
+              <div key={s.label} className="stat-card">
+                <span className="stat-icon">{s.icon}</span>
+                <div><span className="stat-value">{s.value}</span><span className="stat-label">{s.label}</span></div>
+              </div>
+            ))}
+          </div>
+
+          <div className="card">
+            <h3 className="card-title">📋 Lotes Recientes</h3>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              {lotes.slice(0, 6).map(l => (
+                <div key={l.id} style={{
+                  background: modoOscuro ? '#0f172a' : '#f8fafc', borderRadius: '10px', padding: '14px',
+                  border: `2px solid ${l.id.toString() === loteActivo ? '#3b82f6' : 'transparent'}`,
+                  minWidth: '180px', flex: 1
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span style={{ fontWeight: 700 }}>{l.codigo}</span>
+                    <span style={{ background: '#3b82f6', color: 'white', padding: '2px 8px', borderRadius: '8px', fontSize: '11px' }}>{l.registros_count}</span>
+                  </div>
+                  <button className="btn-secondary" style={{ width: '100%' }}
+                    onClick={() => { cambiarLoteActivo(l.id.toString()); setVista('registrar'); }}>
+                    📌 Usar
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className="card">
+              <h3 className="card-title">📍 Top Áreas</h3>
+              <div className="top-list">
+                {estadisticas.topAreas.map(([area, count]) => (
+                  <div key={area} className="top-item">
+                    <span className="top-name">{area}</span>
+                    <div className="top-bar-container">
+                      <div className="top-bar" style={{ width: `${Math.max(5, (count / Math.max(...estadisticas.topAreas.map(([,c]) => c), 1)) * 100)}%`, background: '#3b82f6' }} />
+                    </div>
+                    <span className="top-count">{count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="card">
+              <h3 className="card-title">🔖 Tipos</h3>
+              <div className="top-list">
+                {estadisticas.topTipos.map(([tipo, count]) => (
+                  <div key={tipo} className="top-item">
+                    <span className="top-name">{tipo}</span>
+                    <div className="top-bar-container">
+                      <div className="top-bar" style={{ width: `${Math.max(5, (count / Math.max(...estadisticas.topTipos.map(([,c]) => c), 1)) * 100)}%`, background: '#10b981' }} />
+                    </div>
+                    <span className="top-count">{count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VISTA REGISTRAR */}
+      {vista === 'registrar' && (
+        <div>
+          {/* SELECTOR DE LOTE */}
+          <div className="card" style={{ marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <span style={{ fontSize: '12px', color: '#94a3b8' }}>Lote activo:</span>
+                <strong style={{ marginLeft: '8px', fontSize: '16px' }}>
+                  {lotes.find(l => l.id.toString() === loteActivo)?.codigo || 'Ninguno'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <select value={loteActivo || ''} onChange={(e) => cambiarLoteActivo(e.target.value)}
+                  style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', background: modoOscuro ? '#0f172a' : 'white', color: 'inherit' }}>
+                  {lotes.map(l => <option key={l.id} value={l.id}>{l.codigo} ({l.registros_count})</option>)}
+                </select>
+                <button className="btn-secondary" onClick={() => setMostrarModalLote(true)}>+ Nuevo</button>
+              </div>
+            </div>
+          </div>
+
+          {/* ESCÁNER */}
+          <div className="scanner-section">
+            <div style={{ textAlign: 'center', fontSize: '32px', marginBottom: '8px' }}>📷</div>
+            <input
+              ref={scannerRef}
+              type="text"
+              className="scanner-input"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value.toUpperCase())}
+              onKeyDown={(e) => e.key === 'Enter' && registrarMicelanio()}
+              placeholder="Escanea o escribe el código de barras..."
+              autoFocus
+              disabled={loading}
+            />
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+              <button className="btn-secondary" onClick={simularEscaneo} disabled={loading}>🎲 Simular Escaneo</button>
+            </div>
+          </div>
+
+          {/* CAMPOS */}
+          <div className="campos-grid">
+            <div className="campo">
+              <label>Tipo *</label>
+              <select value={tipo} onChange={(e) => setTipo(e.target.value)} disabled={loading}>
+                <option value="">Seleccionar tipo</option>
+                {tiposMicelanio.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label>Destino *</label>
+              <select value={areaDestino} onChange={(e) => setAreaDestino(e.target.value)} disabled={loading}>
+                <option value="">Seleccionar destino</option>
+                {areasDisponibles.map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label>Cantidad</label>
+              <div className="cantidad-control">
+                <button className="cantidad-btn" onClick={() => setCantidad(Math.max(1, cantidad - 1))} disabled={loading}>−</button>
+                <span className="cantidad-valor">{cantidad}</span>
+                <button className="cantidad-btn" onClick={() => setCantidad(cantidad + 1)} disabled={loading}>+</button>
+              </div>
+            </div>
+            <div className="campo">
+              <label>Origen</label>
+              <select value={areaOrigen} onChange={(e) => setAreaOrigen(e.target.value)} disabled={loading}>
+                {areasDisponibles.map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <button className="btn-primary" onClick={registrarMicelanio} disabled={loading || !loteActivo || !codigo.trim() || !tipo || !areaDestino}>
+            {loading ? '⏳ Registrando...' : '✅ Registrar Miceláneo'}
+          </button>
+        </div>
+      )}
+
+      {/* VISTA LOTES */}
+      {vista === 'lotes' && (
+        <div>
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>📋 Todos los Lotes</h3>
+              <button className="btn-secondary" onClick={() => setMostrarModalLote(true)}>+ Nuevo Lote</button>
+            </div>
+            <div className="lotes-grid">
+              {lotes.map(l => (
+                <div key={l.id} className={`lote-card ${l.id.toString() === loteActivo ? 'activo' : ''}`}>
+                  <div className="lote-header">
+                    <span className="lote-codigo">{l.icono} {l.codigo}</span>
+                    <span className="lote-count">{l.registros_count || 0}</span>
+                  </div>
+                  <div className="lote-actions">
+                    <button className="btn-secondary" style={{ flex: 1 }} onClick={() => cambiarLoteActivo(l.id.toString())}>📌 Usar</button>
+                  </div>
+                  {l.id.toString() === loteActivo && <div className="lote-activo-badge">⚡ ACTIVO</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {loteActivo && (
+            <div className="card">
+              <h3 className="card-title">📝 Registros de {lotes.find(l => l.id.toString() === loteActivo)?.codigo}</h3>
+              <div className="registros-grid">
+                {registros.map(reg => (
+                  <div key={reg.id} className="registro-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <span className="registro-id">#{reg.registro_id}</span>
+                      <button className="btn-delete" onClick={() => eliminarRegistro(reg.id)} title="Eliminar">🗑️</button>
+                    </div>
+                    <span className="registro-tipo">{reg.tipo}</span>
+                    <div className="registro-ruta">
+                      <span>{reg.area_origen}</span>
+                      <span className="ruta-flecha">→</span>
+                      <span style={{ fontWeight: 600 }}>{reg.area_destino}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
+                      <span>Cant: {reg.cantidad}</span>
+                      <span>{new Date(reg.created_at).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+                ))}
+                {registros.length === 0 && (
+                  <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '30px', color: '#94a3b8' }}>📭 No hay registros</div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODAL CREAR LOTE */}
       {mostrarModalLote && (
         <div className="modal-overlay" onClick={() => setMostrarModalLote(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>📦 Crear Nuevo Lote</h3>
-              <button className="modal-close" onClick={() => setMostrarModalLote(false)}>✕</button>
-            </div>
-            <div className="form-group">
-              <label>Nombre del Lote</label>
-              <input
-                type="text"
-                placeholder="Ej: LOTE-MIC-001"
-                value={nuevoLoteNombre}
-                onChange={(e) => setNuevoLoteNombre(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && crearNuevoLote()}
-                className="modal-input"
-                autoFocus
-              />
-            </div>
+          <div className="modal-box" onClick={e => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setMostrarModalLote(false)}>✕</button>
+            <h3>📦 Crear Nuevo Lote</h3>
+            <input
+              className="modal-input"
+              type="text"
+              placeholder="Nombre del lote (ej: LOTE-MIC-004)"
+              value={nuevoLoteNombre}
+              onChange={(e) => setNuevoLoteNombre(e.target.value.toUpperCase())}
+              onKeyDown={(e) => e.key === 'Enter' && crearNuevoLote()}
+              autoFocus
+            />
             <div className="modal-actions">
-              <button className="modal-btn secondary" onClick={() => setMostrarModalLote(false)}>Cancelar</button>
-              <button className="modal-btn primary" onClick={crearNuevoLote} disabled={loading}>
+              <button className="btn-secondary" onClick={() => setMostrarModalLote(false)}>Cancelar</button>
+              <button className="btn-primary" style={{ width: 'auto' }} onClick={crearNuevoLote} disabled={loading}>
                 {loading ? '⏳ Creando...' : '✅ Crear Lote'}
               </button>
             </div>
@@ -477,296 +611,18 @@ const Micelanios = () => {
         </div>
       )}
 
-      {mostrarModalDetalle && loteDetalle && (
-        <div className="modal-overlay" onClick={() => setMostrarModalDetalle(false)}>
-          <div className="modal-content modal-large" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>📋 Detalle del Lote</h3>
-              <button className="modal-close" onClick={() => setMostrarModalDetalle(false)}>✕</button>
-            </div>
-            <div className="lote-detalle">
-              <div className="detalle-row"><span className="detalle-label">Código:</span><span className="detalle-value">{loteDetalle.codigo}</span></div>
-              <div className="detalle-row"><span className="detalle-label">Registros:</span><span className="detalle-value">{loteDetalle.registros_count || 0}</span></div>
-              <div className="detalle-row"><span className="detalle-label">Creado:</span><span className="detalle-value">{formatFechaCompleta(loteDetalle.created_at)}</span></div>
-              {loteDetalle.ultimo_registro && (
-                <div className="detalle-row">
-                  <span className="detalle-label">Último:</span>
-                  <span className="detalle-value">{loteDetalle.ultimo_registro.area_origen} → {loteDetalle.ultimo_registro.area_destino}</span>
-                </div>
-              )}
-            </div>
-            <div className="modal-actions">
-              <button className="modal-btn secondary" onClick={() => setMostrarModalDetalle(false)}>Cerrar</button>
-              <button className="modal-btn primary" onClick={() => {
-                setMostrarModalDetalle(false);
-                cambiarLoteActivo(loteDetalle.id.toString());
-                setVista('registrar');
-              }}>📌 Usar este lote</button>
-            </div>
-          </div>
+      {/* FOOTER */}
+      <div style={{
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        padding: '16px 0', marginTop: '24px', borderTop: '1px solid #e2e8f0',
+        fontSize: '12px', color: '#94a3b8'
+      }}>
+        <div style={{ display: 'flex', gap: '16px' }}>
+          <span>🟢 DEMO Activa</span>
+          <span>📦 {estadisticas.totalLotes} lotes</span>
+          <span>📝 {estadisticas.totalRegistros} registros</span>
         </div>
-      )}
-
-      <div className={`connection-status ${conectado ? 'connected' : 'disconnected'}`}>
-        <span className="status-dot"></span>
-        <span>{conectado ? '🟢 Conectado' : '🔴 Sin conexión'}</span>
-      </div>
-
-      {mensaje && (
-        <div className={`micelanios-mensaje ${tipoMensaje}`}>
-          <span>{tipoMensaje === 'exito' ? '✅' : tipoMensaje === 'error' ? '❌' : 'ℹ️'}</span>
-          <span>{mensaje}</span>
-        </div>
-      )}
-
-      <div className="micelanios-header">
-        <div className="header-content">
-          <div className="header-left">
-            <h1 className="title"><span className="title-icon">📦</span> Miceláneos</h1>
-            <div className="date-badge">📅 {formatDate(currentTime)}</div>
-          </div>
-          <div className="header-right">
-            <button className="theme-btn" onClick={() => setModoOscuro(!modoOscuro)}>{modoOscuro ? '☀️' : '🌙'}</button>
-            <div className="live-indicator">
-              <span className="live-pulse"></span>
-              <span className="live-text">EN VIVO</span>
-              <span className="live-time">{formatTime(currentTime)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="vistas-nav">
-        <button className={`vista-btn ${vista === 'dashboard' ? 'active' : ''}`} onClick={() => setVista('dashboard')}>📊 Dashboard</button>
-        <button className={`vista-btn ${vista === 'registrar' ? 'active' : ''}`} onClick={() => setVista('registrar')}>✏️ Registrar</button>
-        <button className={`vista-btn ${vista === 'lotes' ? 'active' : ''}`} onClick={() => setVista('lotes')}>📋 Lotes</button>
-      </div>
-
-      {vista === 'dashboard' && (
-        <div className="dashboard-container">
-          <div className="stats-grid">
-            <div className="stat-card"><div className="stat-icon">📦</div><div className="stat-info"><span className="stat-value">{estadisticas.totalLotes}</span><span className="stat-label">Lotes</span></div></div>
-            <div className="stat-card"><div className="stat-icon">📝</div><div className="stat-info"><span className="stat-value">{estadisticas.totalRegistros}</span><span className="stat-label">Registros</span></div></div>
-            <div className="stat-card"><div className="stat-icon">📅</div><div className="stat-info"><span className="stat-value">{estadisticas.registrosHoy}</span><span className="stat-label">Hoy</span></div></div>
-            <div className="stat-card"><div className="stat-icon">⚡</div><div className="stat-info"><span className="stat-value">{estadisticas.lotesActivos}</span><span className="stat-label">Activos</span></div></div>
-          </div>
-
-          <div className="card">
-            <h3 className="card-title">📋 Lotes Recientes</h3>
-            <div className="lotes-dashboard-grid">
-              {lotes.slice(0, 6).map(lote => (
-                <div key={lote.id} className="lote-dashboard-card" style={{ borderLeftColor: lote.color_hex || '#3b82f6' }}>
-                  <div className="lote-dashboard-header">
-                    <span>{lote.icono || '📦'}</span>
-                    <span className="lote-dashboard-codigo">{lote.codigo}</span>
-                    <span className="lote-count">{lote.registros_count || 0}</span>
-                  </div>
-                  <button className="lote-select-btn" onClick={() => { cambiarLoteActivo(lote.id.toString()); setVista('registrar'); }}>📌 Usar</button>
-                </div>
-              ))}
-              {lotes.length === 0 && <div className="empty-mini">No hay lotes</div>}
-            </div>
-          </div>
-
-          <div className="dashboard-grid">
-            <div className="card">
-              <h3 className="card-title">📍 Top Áreas</h3>
-              <div className="top-list">
-                {estadisticas.topAreas.length > 0 ? estadisticas.topAreas.map(([area, count]) => (
-                  <div key={area} className="top-item">
-                    <span className="top-name">{area}</span>
-                    <div className="top-bar-container">
-                      <div className="top-bar" style={{ width: `${Math.max(5, (count / Math.max(...estadisticas.topAreas.map(([,c]) => c), 1)) * 100)}%`, background: '#3b82f6' }}></div>
-                    </div>
-                    <span className="top-count">{count}</span>
-                  </div>
-                )) : <div className="empty-mini">Sin datos</div>}
-              </div>
-            </div>
-            <div className="card">
-              <h3 className="card-title">🔖 Tipos</h3>
-              <div className="top-list">
-                {estadisticas.topTipos.length > 0 ? estadisticas.topTipos.map(([tipo, count]) => (
-                  <div key={tipo} className="top-item">
-                    <span className="top-name">{tipo}</span>
-                    <div className="top-bar-container">
-                      <div className="top-bar" style={{ width: `${Math.max(5, (count / Math.max(...estadisticas.topTipos.map(([,c]) => c), 1)) * 100)}%`, background: '#10b981' }}></div>
-                    </div>
-                    <span className="top-count">{count}</span>
-                  </div>
-                )) : <div className="empty-mini">Sin datos</div>}
-              </div>
-            </div>
-          </div>
-
-          <div className="card">
-            <h3 className="card-title">📝 Últimos Registros</h3>
-            <div className="ultimos-registros">
-              {registros.slice(0, 10).map(reg => (
-                <div key={reg.id} className="registro-item">
-                  <span className="registro-id-small">#{reg.registro_id || reg.id}</span>
-                  <span className="tipo-badge-small">{reg.tipo}</span>
-                  <span className="registro-ruta-small">{reg.area_origen} → {reg.area_destino}</span>
-                  <span className="registro-cant-small">{reg.cantidad || 1}</span>
-                </div>
-              ))}
-              {registros.length === 0 && <div className="empty-mini">No hay registros</div>}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {vista === 'registrar' && (
-        <div className="registrar-container-simple">
-          <div className="registro-panel-simple">
-            
-            <div className="lote-selector-simple">
-              <div className="lote-info-simple">
-                <span className="lote-label">Lote activo:</span>
-                <span className="lote-nombre-simple">{lotes.find(l => l.id.toString() === loteActivo)?.codigo || 'Ninguno'}</span>
-                <button className="btn-cambiar-lote" onClick={() => setMostrarModalLote(true)}>+ Nuevo</button>
-              </div>
-              <select value={loteActivo || ''} onChange={(e) => cambiarLoteActivo(e.target.value)} className="lote-select-simple">
-                <option value="">Seleccionar lote</option>
-                {lotes.map(lote => (
-                  <option key={lote.id} value={lote.id}>{lote.codigo} ({lote.registros_count || 0})</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="escaner-section-simple">
-              <div className="escaner-icon">📷</div>
-              <input 
-                ref={scannerRef} 
-                type="text" 
-                value={codigo} 
-                onChange={(e) => setCodigo(e.target.value.toUpperCase())} 
-                onKeyDown={(e) => e.key === 'Enter' && registrarMicelanio()} 
-                placeholder="Escanea o escribe el código de barras" 
-                className="escaner-input-simple" 
-                autoFocus 
-                disabled={loading}
-              />
-              <button className="escaner-simular-btn" onClick={simularEscaneo} disabled={loading}>🎲 Simular</button>
-              <div className="escaner-hint">Presiona ENTER para registrar</div>
-            </div>
-
-            <div className="campos-rapidos">
-              <div className="campo">
-                <label>Tipo</label>
-                <select value={tipo} onChange={(e) => setTipo(e.target.value)} className="campo-select" disabled={loading}>
-                  <option value="">Seleccionar tipo</option>
-                  {tiposMicelanio.map(t => (<option key={t} value={t}>{t}</option>))}
-                </select>
-              </div>
-              <div className="campo">
-                <label>Cantidad</label>
-                <div className="cantidad-simple">
-                  <button onClick={() => setCantidad(Math.max(1, cantidad - 1))} disabled={loading}>−</button>
-                  <span className="cantidad-valor">{cantidad}</span>
-                  <button onClick={() => setCantidad(cantidad + 1)} disabled={loading}>+</button>
-                </div>
-              </div>
-              <div className="campo">
-                <label>Destino</label>
-                <select value={areaDestino} onChange={(e) => setAreaDestino(e.target.value)} className="campo-select" disabled={loading}>
-                  <option value="">Seleccionar destino</option>
-                  {areasDisponibles.map(area => (<option key={area} value={area}>{area}</option>))}
-                </select>
-              </div>
-            </div>
-
-            <div className="origen-simple">
-              <span className="origen-label">Desde:</span>
-              <select value={areaOrigen} onChange={(e) => setAreaOrigen(e.target.value)} className="origen-select" disabled={loading}>
-                {areasDisponibles.map(area => (<option key={area} value={area}>{area}</option>))}
-              </select>
-            </div>
-
-            <button 
-              className="registrar-btn-simple" 
-              onClick={registrarMicelanio} 
-              disabled={loading || !loteActivo || !codigo.trim()}
-            >
-              {loading ? '⏳ Registrando...' : '✅ Registrar Miceláneo'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {vista === 'lotes' && (
-        <div className="lotes-container">
-          <div className="card">
-            <div className="lotes-header">
-              <h3 className="card-title">📋 Todos los Lotes</h3>
-              <button className="btn-nuevo-lote-small" onClick={() => setMostrarModalLote(true)}>+ Nuevo Lote</button>
-            </div>
-            <div className="lotes-grid">
-              {lotes.map(lote => (
-                <div key={lote.id} className={`lote-card ${lote.id.toString() === loteActivo ? 'activo' : ''}`} style={{ borderLeftColor: lote.color_hex || '#3b82f6' }}>
-                  <div className="lote-card-header">
-                    <div className="lote-titulo">
-                      <span>{lote.icono || '📦'}</span>
-                      <span className="lote-nombre">{lote.codigo}</span>
-                    </div>
-                    <span className="lote-badge" style={{ backgroundColor: lote.color_hex || '#3b82f6' }}>{lote.registros_count || 0}</span>
-                  </div>
-                  <div className="lote-fecha">📅 {new Date(lote.created_at || Date.now()).toLocaleDateString()}</div>
-                  <div className="lote-actions">
-                    <button className="lote-btn ver" onClick={() => verDetalleLote(lote.id.toString())}>👁️ Ver</button>
-                    <button className="lote-btn usar" onClick={() => cambiarLoteActivo(lote.id.toString())}>📌 Usar</button>
-                  </div>
-                  {lote.id.toString() === loteActivo && <div className="lote-activo-indicador">⚡ ACTIVO</div>}
-                </div>
-              ))}
-              {lotes.length === 0 && <div className="empty-state">📭 No hay lotes creados</div>}
-            </div>
-          </div>
-          
-          {loteActivo && (
-            <div className="card">
-              <h3 className="card-title">📝 Registros de {lotes.find(l => l.id.toString() === loteActivo)?.codigo || 'Lote'}</h3>
-              <div className="registros-grid">
-                {registros.map(reg => (
-                  <div key={reg.id} className="registro-card">
-                    <div className="registro-header">
-                      <span className="registro-id">#{reg.registro_id || reg.id}</span>
-                      <span className={`registro-prioridad ${(reg.prioridad || 'media').toLowerCase()}`}>{reg.prioridad || 'Media'}</span>
-                    </div>
-                    <div className="registro-tipo">{reg.tipo || 'Sin tipo'}</div>
-                    <div className="registro-ruta">
-                      <span className="ruta-origen">{reg.area_origen || '?'}</span>
-                      <span className="ruta-flecha">→</span>
-                      <span className="ruta-destino">{reg.area_destino || '?'}</span>
-                    </div>
-                    <div className="registro-footer">
-                      <span>Cant: {reg.cantidad || 1}</span>
-                      <span>{new Date(reg.created_at || reg.fecha_registro || Date.now()).toLocaleDateString()}</span>
-                    </div>
-                    <div className="registro-actions">
-                      <button className="action-delete" onClick={() => eliminarRegistro(reg.id)} title="Eliminar">🗑️</button>
-                    </div>
-                  </div>
-                ))}
-                {registros.length === 0 && <div className="empty-state">📭 No hay registros en este lote</div>}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="micelanios-footer">
-        <div className="footer-left">
-          <span className={`status-dot ${conectado ? 'online' : 'offline'}`}></span>
-          <span>{conectado ? 'Conectado' : 'Sin conexión'}</span>
-        </div>
-        <div className="footer-right">
-          <span>Miceláneos v4.0</span>
-          <span className="footer-separator">•</span>
-          <span>{estadisticas.totalRegistros} registros</span>
-          <span className="footer-separator">•</span>
-          <span>{estadisticas.totalLotes} lotes</span>
-        </div>
+        <span>Miceláneos v5.0 · DEMO</span>
       </div>
     </div>
   );

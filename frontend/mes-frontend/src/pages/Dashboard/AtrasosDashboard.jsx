@@ -3,15 +3,100 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import './AtrasosDashboard.css';
 
-const API_URL = 'http://localhost:5001/api';
-const WS_URL = 'ws://localhost:5002';
+// ============================================
+// DATOS MOCK PARA DEMO - 36 HORAS
+// ============================================
+const generarLotesMock = () => {
+  const ahora = new Date();
+  
+  const lotesEjemplo = [
+    {
+      id: 1, codigo: 'LOTE-001', cliente: 'Gráficas del Norte', area_actual: 'Diseño',
+      cantidad: 250, prioridad: 'alta', progreso: 25, responsable: 'Carlos Mendoza',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 40 * 60 * 60 * 1000) // 40 horas
+    },
+    {
+      id: 2, codigo: 'LOTE-002', cliente: 'Publicidad Express', area_actual: 'Plotter',
+      cantidad: 500, prioridad: 'alta', progreso: 40, responsable: 'Ana Rodríguez',
+      turno: 'Tarde', fecha_inicio: new Date(ahora.getTime() - 38 * 60 * 60 * 1000) // 38 horas
+    },
+    {
+      id: 3, codigo: 'LOTE-003', cliente: 'Diseños Creativos', area_actual: 'Corte',
+      cantidad: 180, prioridad: 'media', progreso: 60, responsable: 'Luis Fernández',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 72 * 60 * 60 * 1000) // 3 días
+    },
+    {
+      id: 4, codigo: 'LOTE-004', cliente: 'Impresiones Digitales', area_actual: 'Sublimado',
+      cantidad: 320, prioridad: 'alta', progreso: 15, responsable: 'María Torres',
+      turno: 'Noche', fecha_inicio: new Date(ahora.getTime() - 144 * 60 * 60 * 1000) // 6 días
+    },
+    {
+      id: 5, codigo: 'LOTE-005', cliente: 'Color Solutions', area_actual: 'Colorimetría',
+      cantidad: 95, prioridad: 'baja', progreso: 80, responsable: 'Jorge Ramírez',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 30 * 60 * 60 * 1000) // 30 horas (NO atrasado)
+    },
+    {
+      id: 6, codigo: 'LOTE-006', cliente: 'Packaging Pro', area_actual: 'Preparacion',
+      cantidad: 750, prioridad: 'alta', progreso: 10, responsable: 'Elena Sánchez',
+      turno: 'Tarde', fecha_inicio: new Date(ahora.getTime() - 312 * 60 * 60 * 1000) // 13 días
+    },
+    {
+      id: 7, codigo: 'LOTE-007', cliente: 'Calidad Total', area_actual: 'Calidad',
+      cantidad: 120, prioridad: 'media', progreso: 90, responsable: 'Roberto Díaz',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 48 * 60 * 60 * 1000) // 2 días
+    },
+    {
+      id: 8, codigo: 'LOTE-008', cliente: 'Logística Integrada', area_actual: 'Logística',
+      cantidad: 430, prioridad: 'media', progreso: 95, responsable: 'Patricia Gómez',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 36.5 * 60 * 60 * 1000) // 36.5 horas (apenas atrasado)
+    },
+    {
+      id: 9, codigo: 'LOTE-009', cliente: 'Recepción Central', area_actual: 'Recepción',
+      cantidad: 200, prioridad: 'baja', progreso: 5, responsable: 'Fernando López',
+      turno: 'Noche', fecha_inicio: new Date(ahora.getTime() - 24 * 60 * 60 * 1000) // 24 horas (NO atrasado)
+    },
+    {
+      id: 10, codigo: 'LOTE-010', cliente: 'Diseños Modernos', area_actual: 'Diseño',
+      cantidad: 310, prioridad: 'alta', progreso: 30, responsable: 'Sofía Herrera',
+      turno: 'Tarde', fecha_inicio: new Date(ahora.getTime() - 264 * 60 * 60 * 1000) // 11 días
+    },
+    {
+      id: 11, codigo: 'LOTE-011', cliente: 'Plotter Solutions', area_actual: 'Plotter',
+      cantidad: 165, prioridad: 'media', progreso: 55, responsable: 'Daniel Ruiz',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 168 * 60 * 60 * 1000) // 7 días
+    },
+    {
+      id: 12, codigo: 'LOTE-012', cliente: 'Corte Preciso', area_actual: 'Corte',
+      cantidad: 280, prioridad: 'alta', progreso: 45, responsable: 'Laura Vargas',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 50 * 60 * 60 * 1000) // 50 horas
+    },
+    {
+      id: 13, codigo: 'LOTE-013', cliente: 'Sublimación Total', area_actual: 'Sublimado',
+      cantidad: 520, prioridad: 'alta', progreso: 20, responsable: 'Ricardo Castro',
+      turno: 'Noche', fecha_inicio: new Date(ahora.getTime() - 384 * 60 * 60 * 1000) // 16 días
+    },
+    {
+      id: 14, codigo: 'LOTE-014', cliente: 'Color Perfect', area_actual: 'Colorimetría',
+      cantidad: 88, prioridad: 'baja', progreso: 85, responsable: 'Valentina Mora',
+      turno: 'Tarde', fecha_inicio: new Date(ahora.getTime() - 28 * 60 * 60 * 1000) // 28 horas (NO atrasado)
+    },
+    {
+      id: 15, codigo: 'LOTE-015', cliente: 'Preparación Rápida', area_actual: 'Preparacion',
+      cantidad: 410, prioridad: 'media', progreso: 35, responsable: 'Andrés Navarro',
+      turno: 'Mañana', fecha_inicio: new Date(ahora.getTime() - 96 * 60 * 60 * 1000) // 4 días
+    }
+  ];
+
+  return lotesEjemplo;
+};
 
 const AtrasosDashboard = () => {
-  const [conectado, setConectado] = useState(false);
+  // ================ ESTADOS ================
+  const [conectado, setConectado] = useState(true);
   const [lotes, setLotes] = useState([]);
   const [atrasos, setAtrasos] = useState([]);
   const [ultimoMovimiento, setUltimoMovimiento] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [ultimoEscaneo, setUltimoEscaneo] = useState(null);
   
@@ -24,9 +109,10 @@ const AtrasosDashboard = () => {
   const [busqueda, setBusqueda] = useState('');
   const [tiempoActual, setTiempoActual] = useState(new Date());
   const [mostrarNotificaciones, setMostrarNotificaciones] = useState(false);
-  
-  const wsRef = useRef(null);
+  const [movimientosDemo, setMovimientosDemo] = useState(0);
+  const [accionActual, setAccionActual] = useState(null);
 
+  // ================ FUNCIONES DE CÁLCULO ================
   const calcularHorasDesdeCreacion = (fechaInicio) => {
     if (!fechaInicio) return 0;
     const inicio = new Date(fechaInicio);
@@ -56,88 +142,58 @@ const AtrasosDashboard = () => {
     return 'NORMAL';
   };
 
+  const formatHoras = (horas) => {
+    if (horas < 24) return `${Math.round(horas)} horas`;
+    const dias = Math.floor(horas / 24);
+    const horasRest = Math.round(horas % 24);
+    if (horasRest === 0) return `${dias} días`;
+    return `${dias} días ${horasRest} horas`;
+  };
+
+  // ================ CARGA DE DATOS ================
   const cargarLotes = useCallback(async () => {
     setLoading(true);
     setError(null);
+    
+    await new Promise(resolve => setTimeout(resolve, 500));
+    
     try {
-      const response = await fetch(`${API_URL}/lotes`);
+      const lotesData = generarLotesMock();
+      setLotes(lotesData);
       
-      if (!response.ok) throw new Error('Error al cargar lotes');
-      
-      const data = await response.json();
-      setLotes(data);
-      
-      const lotesAtrasados = data.filter(lote => estaAtrasado(lote));
+      const lotesAtrasados = lotesData.filter(lote => estaAtrasado(lote));
       
       const atrasosCalculados = lotesAtrasados.map(lote => {
-        const horas = calcularHorasDesdeCreacion(lote.fecha_inicio || lote.fechaInicio);
-        const dias = calcularDiasDesdeCreacion(lote.fecha_inicio || lote.fechaInicio);
+        const horas = calcularHorasDesdeCreacion(lote.fecha_inicio);
+        const dias = calcularDiasDesdeCreacion(lote.fecha_inicio);
         return {
           id: lote.id,
-          lote: lote.codigo || `LOTE-${lote.id}`,
-          cliente: lote.cliente || 'Sin cliente',
-          area: lote.area_actual || lote.areaActual || 'Recepción',
-          piezas: lote.cantidad || 0,
+          lote: lote.codigo,
+          cliente: lote.cliente,
+          area: lote.area_actual,
+          piezas: lote.cantidad,
           horas: Math.round(horas),
-          dias: dias.toFixed(1),
-          prioridad: lote.prioridad || 'Media',
+          dias: parseFloat(dias.toFixed(1)),
+          prioridad: lote.prioridad,
           estado: calcularNivelAtraso(dias),
-          progreso: lote.progreso || 0,
-          responsable: lote.responsable || lote.disenador_nombre || lote.disenadorNombre || 'Sistema',
-          fecha: lote.fecha_inicio || lote.fechaInicio ? new Date(lote.fecha_inicio || lote.fechaInicio).toLocaleString() : '-',
-          turno: lote.turno || 'Mañana',
-          fechaCreacion: lote.fecha_inicio || lote.fechaInicio
+          progreso: lote.progreso,
+          responsable: lote.responsable,
+          fecha: lote.fecha_inicio ? new Date(lote.fecha_inicio).toLocaleString() : '-',
+          turno: lote.turno,
+          fechaCreacion: lote.fecha_inicio
         };
       });
       
       atrasosCalculados.sort((a, b) => b.horas - a.horas);
       setAtrasos(atrasosCalculados);
-      
     } catch (err) {
-      console.error('Error:', err);
       setError(err.message);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
-    
-    ws.onopen = () => {
-      console.log('✅ WebSocket Atrasos conectado');
-      setConectado(true);
-    };
-    
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'MOVIMIENTO_LOTE' || data.type === 'NUEVO_LOTE' || data.type === 'LOTE_FINALIZADO' || data.type === 'LOTE_MOVIDO') {
-          cargarLotes();
-          setUltimoEscaneo({
-            lote: data.data?.lote || data.data?.loteCodigo || data.data?.lote_id,
-            area: data.data?.hacia || data.data?.area_destino || data.data?.area,
-            timestamp: new Date()
-          });
-          setTimeout(() => setUltimoEscaneo(null), 3000);
-          setUltimoMovimiento({
-            lote: data.data?.lote || data.data?.loteCodigo,
-            area: data.data?.hacia || data.data?.area_destino,
-            timestamp: new Date()
-          });
-          setTimeout(() => setUltimoMovimiento(null), 3000);
-        }
-      } catch (error) {
-        console.error('Error procesando WebSocket:', error);
-      }
-    };
-    
-    ws.onerror = () => setConectado(false);
-    ws.onclose = () => setConectado(false);
-    return () => ws.close();
-  }, [cargarLotes]);
-
+  // ================ EFECTOS ================
   useEffect(() => {
     cargarLotes();
     const interval = setInterval(cargarLotes, 30000);
@@ -145,12 +201,34 @@ const AtrasosDashboard = () => {
   }, [cargarLotes]);
 
   useEffect(() => {
-    const intervalo = setInterval(() => {
-      setTiempoActual(new Date());
-    }, 1000);
+    const intervalo = setInterval(() => setTiempoActual(new Date()), 1000);
     return () => clearInterval(intervalo);
   }, []);
 
+  // Simular movimientos aleatorios de lotes
+  useEffect(() => {
+    const intervalMovimientos = setInterval(() => {
+      if (movimientosDemo % 5 === 0) {
+        const lotesActivos = lotes.filter(l => !l.estado || l.estado !== 'completado');
+        if (lotesActivos.length > 0) {
+          const loteAleatorio = lotesActivos[Math.floor(Math.random() * lotesActivos.length)];
+          const areas = ['Recepción', 'Diseño', 'Plotter', 'Corte', 'Sublimado', 'Colorimetría', 'Preparacion', 'Calidad', 'Logística'];
+          const areaAleatoria = areas[Math.floor(Math.random() * areas.length)];
+          
+          setUltimoEscaneo({ lote: loteAleatorio.codigo, area: areaAleatoria, timestamp: new Date() });
+          setTimeout(() => setUltimoEscaneo(null), 3000);
+          
+          setUltimoMovimiento({ lote: loteAleatorio.codigo, area: areaAleatoria, timestamp: new Date() });
+          setTimeout(() => setUltimoMovimiento(null), 3000);
+        }
+      }
+      setMovimientosDemo(prev => prev + 1);
+    }, 8000);
+    
+    return () => clearInterval(intervalMovimientos);
+  }, [lotes, movimientosDemo]);
+
+  // ================ ESTADÍSTICAS ================
   const estadisticas = {
     graves: atrasos.filter(a => a.estado === 'GRAVE').length,
     medios: atrasos.filter(a => a.estado === 'MEDIO').length,
@@ -160,6 +238,7 @@ const AtrasosDashboard = () => {
     horas: atrasos.reduce((acc, a) => acc + a.horas, 0)
   };
 
+  // ================ FILTRADO ================
   const atrasosFiltrados = atrasos.filter(item => {
     if (filtroArea !== 'todas' && item.area !== filtroArea) return false;
     if (filtroEstado !== 'todos' && item.estado !== filtroEstado) return false;
@@ -175,6 +254,21 @@ const AtrasosDashboard = () => {
   const totalPaginas = Math.ceil(atrasosFiltrados.length / elementosPorPagina) || 1;
   const inicio = (paginaActual - 1) * elementosPorPagina;
   const atrasosPaginados = atrasosFiltrados.slice(inicio, inicio + elementosPorPagina);
+
+  // ================ ACCIONES ================
+  const toggleFavorito = (id) => {
+    setFavoritos(prev => prev.includes(id) ? prev.filter(f => f !== id) : [...prev, id]);
+  };
+
+  const verDetalles = (item) => {
+    setAccionActual({ tipo: 'detalles', data: item });
+    setTimeout(() => setAccionActual(null), 5000);
+  };
+
+  const marcarResuelto = (item) => {
+    alert(`✅ Demo: Lote ${item.lote} marcado como resuelto\n⚠️ Función completa disponible en versión producción`);
+    setAccionActual(null);
+  };
 
   const exportarExcel = () => {
     const exportData = atrasosFiltrados.map(item => ({
@@ -196,78 +290,76 @@ const AtrasosDashboard = () => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Atrasos');
     const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([excelBuffer]), `atrasos_${new Date().toISOString().split('T')[0]}.xlsx`);
+    saveAs(new Blob([excelBuffer]), `atrasos_demo_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const toggleFavorito = (id) => {
-    if (favoritos.includes(id)) {
-      setFavoritos(favoritos.filter(f => f !== id));
-    } else {
-      setFavoritos([...favoritos, id]);
-    }
-  };
-
-  const formatHoras = (horas) => {
-    if (horas < 24) return `${horas} horas`;
-    const dias = Math.floor(horas / 24);
-    const horasRest = horas % 24;
-    if (horasRest === 0) return `${dias} días`;
-    return `${dias} días ${horasRest} horas`;
-  };
-
-  if (loading) {
+  // ================ LOADING ================
+  if (loading && atrasos.length === 0) {
     return (
       <div className="loading-container">
         <div className="loading-spinner"></div>
-        <p>Cargando atrasos...</p>
+        <p>Cargando datos de demostración...</p>
       </div>
     );
   }
 
+  // ================ ERROR ================
   if (error) {
     return (
       <div className="error-container">
         <div className="error-icon">⚠️</div>
         <h3>Error al cargar datos</h3>
         <p>{error}</p>
-        <button onClick={() => cargarLotes()}>Reintentar</button>
+        <button onClick={() => cargarLotes()}>🔄 Reintentar</button>
       </div>
     );
   }
 
+  // ================ RENDER ================
   return (
     <div className="atrasos-dashboard">
-      <div className={`connection-status ${conectado ? 'connected' : 'disconnected'}`}>
-        {conectado ? '🟢 Servidor Conectado' : '🔴 Sin conexión'}
+      {/* BANNER DEMO */}
+      <div className="demo-banner">
+        🎯 MODO DEMO · {lotes.length} lotes activos · {atrasos.length} con más de 36 horas · Simulación en tiempo real
       </div>
 
+      {/* ESTADO CONEXIÓN */}
+      <div className={`connection-status ${conectado ? 'connected' : 'disconnected'}`}>
+        {conectado ? '🟢 DEMO ACTIVA · Datos simulados · Umbral: 36 horas' : '🔴 Sin conexión'}
+      </div>
+
+      {/* NOTIFICACIONES FLOTANTES */}
       {ultimoEscaneo && (
-        <div className="escaneo-notificacion">
-          📷 Escaneado: {ultimoEscaneo.lote} → {ultimoEscaneo.area}
+        <div className="notificacion-flotante escaneo">
+          📷 Escaneado: <strong>{ultimoEscaneo.lote}</strong> → {ultimoEscaneo.area}
         </div>
       )}
 
       {ultimoMovimiento && (
-        <div className="movimiento-notificacion">
-          🔄 {ultimoMovimiento.lote} → {ultimoMovimiento.area}
+        <div className="notificacion-flotante movimiento">
+          🔄 Movido: <strong>{ultimoMovimiento.lote}</strong> → {ultimoMovimiento.area}
         </div>
       )}
 
+      {accionActual && (
+        <div className="notificacion-flotante accion">
+          👁️ <strong>{accionActual.data.lote}</strong> · {accionActual.data.cliente} · {accionActual.data.area} · {formatHoras(accionActual.data.horas)} · {accionActual.data.responsable}
+        </div>
+      )}
+
+      {/* HEADER */}
       <header className="dashboard-header">
         <div className="header-left">
           <div className="header-icon">🚨</div>
           <div>
             <h1 className="header-titulo">
-              Control de Atrasos
+              Control de Atrasos · DEMO
               <span className="header-badge">⚠️ {atrasos.length} lotes atrasados</span>
             </h1>
             <div className="header-fecha">
               <span>📅</span>
               {tiempoActual.toLocaleDateString('es-ES', { 
-                weekday: 'long', 
-                year: 'numeric', 
-                month: 'long', 
-                day: 'numeric' 
+                weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
               })}
             </div>
           </div>
@@ -285,29 +377,29 @@ const AtrasosDashboard = () => {
             />
           </div>
 
-          <button className="header-btn" onClick={() => setMostrarNotificaciones(!mostrarNotificaciones)}>
+          <button className="header-btn" onClick={() => setMostrarNotificaciones(!mostrarNotificaciones)} title="Notificaciones">
             ⚠️
             <span className="notificacion-badge">{atrasos.length}</span>
           </button>
 
           <div className="header-tiempo-real">
             <span className="punto-tiempo-real"></span>
-            <span className="tiempo-real-texto">{conectado ? '🟢 EN VIVO' : '🔴 SIN CONEXIÓN'}</span>
+            <span className="tiempo-real-texto">🟢 EN VIVO</span>
             <span className="reloj-digital">{tiempoActual.toLocaleTimeString()}</span>
           </div>
         </div>
       </header>
 
+      {/* KPIs */}
       <div className="kpi-grid">
         <div className="kpi-card grave">
           <div className="kpi-header">
             <span className="kpi-icon">🔥</span>
-            <span className="kpi-tendencia positivo">+{Math.floor(Math.random() * 10)}%</span>
+            <span className="kpi-tendencia positivo">Crítico</span>
           </div>
           <div className="kpi-numero">{estadisticas.graves}</div>
           <div className="kpi-label">ATRASOS GRAVES (&gt;10 días)</div>
           <div className="kpi-footer">
-            <span className="kpi-trend positivo">⬆️ Crítico</span>
             <span className="kpi-periodo critico">⛔ ATENCIÓN INMEDIATA</span>
           </div>
         </div>
@@ -315,12 +407,11 @@ const AtrasosDashboard = () => {
         <div className="kpi-card medio">
           <div className="kpi-header">
             <span className="kpi-icon">⚠️</span>
-            <span className="kpi-tendencia positivo">+{Math.floor(Math.random() * 10)}%</span>
+            <span className="kpi-tendencia positivo">Alerta</span>
           </div>
           <div className="kpi-numero">{estadisticas.medios}</div>
           <div className="kpi-label">ATRASOS MEDIOS (6-10 días)</div>
           <div className="kpi-footer">
-            <span className="kpi-trend positivo">📈 En aumento</span>
             <span className="kpi-periodo atencion">⚡ REQUIERE ATENCIÓN</span>
           </div>
         </div>
@@ -328,12 +419,11 @@ const AtrasosDashboard = () => {
         <div className="kpi-card leve">
           <div className="kpi-header">
             <span className="kpi-icon">✅</span>
-            <span className="kpi-tendencia negativo">-{Math.floor(Math.random() * 10)}%</span>
+            <span className="kpi-tendencia negativo">Control</span>
           </div>
           <div className="kpi-numero">{estadisticas.leves}</div>
           <div className="kpi-label">ATRASOS LEVES (1.5-5 días)</div>
           <div className="kpi-footer">
-            <span className="kpi-trend negativo">⬇️ En control</span>
             <span className="kpi-periodo controlado">✅ EN SEGUIMIENTO</span>
           </div>
         </div>
@@ -346,25 +436,24 @@ const AtrasosDashboard = () => {
           <div className="kpi-numero">{estadisticas.total}</div>
           <div className="kpi-label">TOTAL ATRASOS</div>
           <div className="kpi-footer">
-            <span className="kpi-trend positivo">{Math.round(estadisticas.horas)} horas acumuladas</span>
-            <span className="kpi-periodo">+{Math.floor(Math.random() * 5)} vs ayer</span>
+            <span>{Math.round(estadisticas.horas)} horas acumuladas</span>
           </div>
         </div>
 
         <div className="kpi-card piezas">
           <div className="kpi-header">
             <span className="kpi-icon">📦</span>
-            <span className="kpi-tendencia">Alto</span>
+            <span className="kpi-tendencia">Impacto</span>
           </div>
           <div className="kpi-numero">{estadisticas.piezas.toLocaleString()}</div>
           <div className="kpi-label">PIEZAS ATRASADAS</div>
           <div className="kpi-footer">
-            <span className="kpi-trend positivo alto-impacto">⛔ ALTO IMPACTO</span>
-            <span className="kpi-periodo alto-impacto">🚫 Producción detenida</span>
+            <span className="kpi-periodo alto-impacto">🚫 ALTO IMPACTO</span>
           </div>
         </div>
       </div>
 
+      {/* FILTROS */}
       <div className="filtros-container">
         <div className="filtros-izquierda">
           <select className="filtro-select" value={filtroArea} onChange={(e) => setFiltroArea(e.target.value)}>
@@ -375,16 +464,16 @@ const AtrasosDashboard = () => {
             <option value="Corte">✂️ Corte</option>
             <option value="Sublimado">🔥 Sublimado</option>
             <option value="Colorimetría">🎯 Colorimetría</option>
-            <option value="Preparacion">⚙️ Preparacion</option>
+            <option value="Preparacion">⚙️ Preparación</option>
             <option value="Calidad">✅ Calidad</option>
             <option value="Logística">🚚 Logística</option>
           </select>
 
           <select className="filtro-select" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
             <option value="todos">⚪ Todos los niveles</option>
-            <option value="GRAVE">🔥 Graves (10 días)</option>
-            <option value="MEDIO">⚠️ Medios (6-10 días)</option>
-            <option value="LEVE">✅ Leves (1.5-5 días)</option>
+            <option value="GRAVE">🔥 Graves (&gt;10d)</option>
+            <option value="MEDIO">⚠️ Medios (6-10d)</option>
+            <option value="LEVE">✅ Leves (1.5-5d)</option>
           </select>
 
           <select className="filtro-select" value={filtroDias} onChange={(e) => setFiltroDias(e.target.value)}>
@@ -406,15 +495,16 @@ const AtrasosDashboard = () => {
         </div>
       </div>
 
+      {/* TABLA */}
       <div className="tabla-container">
         <div className="tabla-toolbar">
           <div className="tabla-info">
-            ⚠️ Mostrando {atrasosPaginados.length} de {atrasosFiltrados.length} lotes atrasados
+            ⚠️ Mostrando {atrasosPaginados.length} de {atrasosFiltrados.length} lotes atrasados (más de 36 horas)
             {favoritos.length > 0 && <span className="favoritos-badge">⭐ {favoritos.length} favoritos</span>}
           </div>
           <div className="tabla-acciones">
             <button className="tabla-accion-btn" onClick={() => cargarLotes()}>🔄 Actualizar</button>
-            <button className="tabla-accion-btn" onClick={() => setFavoritos([])}>🧹 Limpiar favoritos</button>
+            <button className="tabla-accion-btn" onClick={() => setFavoritos([])}>🧹 Limpiar ⭐</button>
           </div>
         </div>
 
@@ -427,7 +517,7 @@ const AtrasosDashboard = () => {
                 <th>CLIENTE</th>
                 <th>ÁREA</th>
                 <th>📦 PIEZAS</th>
-                <th>⏰ TIEMPO ATRASO</th>
+                <th>⏰ ATRASO</th>
                 <th>⚠️ PRIORIDAD</th>
                 <th>🚨 NIVEL</th>
                 <th>📊 PROGRESO</th>
@@ -439,7 +529,11 @@ const AtrasosDashboard = () => {
               {atrasosPaginados.length > 0 ? (
                 atrasosPaginados.map(item => (
                   <tr key={item.id} className={`fila-${item.estado.toLowerCase()}`}>
-                    <td><button className="favorito-btn" onClick={() => toggleFavorito(item.id)}>{favoritos.includes(item.id) ? '⭐' : '☆'}</button></td>
+                    <td>
+                      <button className="favorito-btn" onClick={() => toggleFavorito(item.id)}>
+                        {favoritos.includes(item.id) ? '⭐' : '☆'}
+                      </button>
+                    </td>
                     <td><strong>{item.lote}</strong></td>
                     <td>{item.cliente}</td>
                     <td>{item.area}</td>
@@ -449,12 +543,21 @@ const AtrasosDashboard = () => {
                         {formatHoras(item.horas)}
                       </span>
                     </td>
-                    <td>{item.prioridad === 'alta' ? '🔴 Alta' : item.prioridad === 'media' ? '🟡 Media' : '🟢 Baja'}</td>
-                    <td><span className={`estado-badge estado-${item.estado.toLowerCase()}`}>{item.estado === 'GRAVE' ? '🔥 ' : item.estado === 'MEDIO' ? '⚠️ ' : '✅ '}{item.estado}</span></td>
+                    <td>
+                      {item.prioridad === 'alta' ? '🔴 Alta' : item.prioridad === 'media' ? '🟡 Media' : '🟢 Baja'}
+                    </td>
+                    <td>
+                      <span className={`estado-badge estado-${item.estado.toLowerCase()}`}>
+                        {item.estado === 'GRAVE' ? '🔥' : item.estado === 'MEDIO' ? '⚠️' : '✅'} {item.estado}
+                      </span>
+                    </td>
                     <td>
                       <div className="progreso-container">
                         <div className="progreso-barra">
-                          <div className={`progreso-llenado ${item.estado.toLowerCase()}`} style={{width: `${item.progreso}%`}}></div>
+                          <div 
+                            className={`progreso-llenado ${item.estado.toLowerCase()}`} 
+                            style={{width: `${item.progreso}%`}}
+                          ></div>
                         </div>
                         <span className="progreso-texto">{item.progreso}%</span>
                       </div>
@@ -462,9 +565,9 @@ const AtrasosDashboard = () => {
                     <td>👤 {item.responsable}</td>
                     <td>
                       <div className="acciones-container">
-                        <button className="accion-btn" onClick={() => alert(`Ver detalles de ${item.lote}`)}>👁️</button>
-                        <button className="accion-btn" onClick={() => alert(`Editar ${item.lote}`)}>✏️</button>
-                        <button className="accion-btn" onClick={() => alert(`Marcar como resuelto ${item.lote}`)}>✅</button>
+                        <button className="accion-btn" onClick={() => verDetalles(item)} title="Ver detalles">👁️</button>
+                        <button className="accion-btn" onClick={() => alert(`✏️ Demo: Editar ${item.lote}\nDisponible en versión completa`)} title="Editar">✏️</button>
+                        <button className="accion-btn" onClick={() => marcarResuelto(item)} title="Resolver">✅</button>
                       </div>
                     </td>
                   </tr>
@@ -472,7 +575,7 @@ const AtrasosDashboard = () => {
               ) : (
                 <tr>
                   <td colSpan="11" className="empty-message">
-                    {conectado ? '✅ No hay lotes atrasados (ningún lote tiene más de 36 horas)' : '🔴 Conectando al servidor...'}
+                    {conectado ? '✅ No hay lotes con más de 36 horas de atraso con los filtros actuales' : '🔄 Conectando al servidor demo...'}
                   </td>
                 </tr>
               )}
@@ -497,21 +600,23 @@ const AtrasosDashboard = () => {
         )}
       </div>
 
+      {/* FOOTER */}
       <footer className="dashboard-footer">
         <div className="footer-left">
           <div className="info-actualizacion">
             <span className={`punto-estado ${conectado ? 'activo' : ''}`}></span>
-            <span>{conectado ? '⚠️ Actualización en tiempo real' : '🔴 Sin conexión al servidor'}</span>
+            <span>🎮 DEMO · Actualización cada 30s · Umbral: 36 horas</span>
           </div>
           <div className="stats-rapidas">
-            <span className="stat-rapida">📊 {atrasosFiltrados.length} lotes atrasados</span>
+            <span className="stat-rapida">📊 {atrasosFiltrados.length} atrasos</span>
             <span className="stat-rapida">⭐ {favoritos.length} favoritos</span>
             <span className="stat-rapida">📅 {tiempoActual.toLocaleDateString()}</span>
+            <span className="stat-rapida">🎯 {lotes.length} lotes totales</span>
           </div>
         </div>
         <div className="footer-right">
-          <span className="total-registros">⚠️ Página {paginaActual} de {totalPaginas}</span>
-          <span className="version-info">🚨 TEGRA v2.5.0 <span className="build-info">Tiempo Real - Conectado a BD</span></span>
+          <span className="total-registros">⚠️ Pág {paginaActual}/{totalPaginas}</span>
+          <span className="version-info">🚨 TEGRA DEMO v3.0.0 · Modo Demostración</span>
         </div>
       </footer>
     </div>

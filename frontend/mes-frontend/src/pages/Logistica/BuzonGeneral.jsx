@@ -1,391 +1,186 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useReducer } from 'react';
 import './BuzonDiseno.css';
-import { useProduccion } from '../../context/ProduccionContext';
-import { useEvent } from '../../context/EventContext';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 
 // ============================================
-// CONFIGURACIÓN EMPRESARIAL
+// DATOS DEMO
 // ============================================
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api/diseno';
-const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:5002';
+const DEMO_DISENADORES = [
+  { id: 1, codigo: 'NHA25036', nombre: 'Carlos Mendoza', avatar: 'CM', color: '#3b82f6', especialidad: 'Diseño Textil', email: 'carlos@tegra.com' },
+  { id: 2, codigo: 'DIS002', nombre: 'Ana Rodríguez', avatar: 'AR', color: '#8b5cf6', especialidad: 'Ilustración Digital', email: 'ana@tegra.com' },
+  { id: 3, codigo: 'DIS003', nombre: 'Pedro López', avatar: 'PL', color: '#f59e0b', especialidad: 'Diseño Gráfico', email: 'pedro@tegra.com' },
+];
 
-const MAX_LOTES_SIMULTANEOS = 5;
-const AUTO_REFRESH_INTERVAL = 30000;
-const RECONNECT_INTERVAL = 5000;
-const MAX_RECONNECT_ATTEMPTS = 5;
+const generarLotesDemo = () => {
+  const ahora = new Date();
+  return {
+    publicos: [
+      { id: 101, codigo: 'LOT-201', producto: 'Camiseta Selección', cliente: 'Federación Deportiva', cantidad: 500, prioridad: 'alta', fechaInicio: new Date(ahora - 2*3600000).toISOString(), areaActual: 'Diseño', estado: 'pendiente' },
+      { id: 102, codigo: 'LOT-202', producto: 'Taza Promocional', cliente: 'Empresa ABC', cantidad: 1000, prioridad: 'media', fechaInicio: new Date(ahora - 4*3600000).toISOString(), areaActual: 'Diseño', estado: 'pendiente' },
+      { id: 103, codigo: 'LOT-203', producto: 'Lona Evento', cliente: 'Conciertos MX', cantidad: 25, prioridad: 'alta', fechaInicio: new Date(ahora - 1*3600000).toISOString(), areaActual: 'Diseño', estado: 'pendiente' },
+      { id: 104, codigo: 'LOT-204', producto: 'Gorra Corporativa', cliente: 'Tech Solutions', cantidad: 300, prioridad: 'baja', fechaInicio: new Date(ahora - 6*3600000).toISOString(), areaActual: 'Diseño', estado: 'pendiente' },
+      { id: 105, codigo: 'LOT-205', producto: 'Playera Running', cliente: 'Maratón CDMX', cantidad: 2000, prioridad: 'alta', fechaInicio: new Date(ahora - 3*3600000).toISOString(), areaActual: 'Diseño', estado: 'pendiente' },
+      { id: 106, codigo: 'LOT-206', producto: 'Mousepad Gaming', cliente: 'GameZone', cantidad: 450, prioridad: 'media', fechaInicio: new Date(ahora - 5*3600000).toISOString(), areaActual: 'Diseño', estado: 'pendiente' },
+    ],
+    privados: {
+      1: [
+        { id: 201, codigo: 'LOT-301', producto: 'Jersey Personalizado', cliente: 'VIP Clientes', cantidad: 50, prioridad: 'alta', fechaInicio: new Date(ahora - 1*3600000).toISOString(), areaActual: 'Diseño', estado: 'asignado' },
+        { id: 202, codigo: 'LOT-302', producto: 'Edición Limitada', cliente: 'Coleccionistas', cantidad: 100, prioridad: 'media', fechaInicio: new Date(ahora - 2*3600000).toISOString(), areaActual: 'Diseño', estado: 'asignado' },
+      ],
+      2: [
+        { id: 203, codigo: 'LOT-303', producto: 'Ilustración Digital', cliente: 'Editorial Sur', cantidad: 300, prioridad: 'alta', fechaInicio: new Date(ahora - 3*3600000).toISOString(), areaActual: 'Diseño', estado: 'asignado' },
+      ],
+      3: [
+        { id: 204, codigo: 'LOT-304', producto: 'Banner Web', cliente: 'E-Commerce Pro', cantidad: 50, prioridad: 'media', fechaInicio: new Date(ahora - 1*3600000).toISOString(), areaActual: 'Diseño', estado: 'asignado' },
+        { id: 205, codigo: 'LOT-305', producto: 'Catálogo 2026', cliente: 'Retail Plus', cantidad: 500, prioridad: 'alta', fechaInicio: new Date(ahora - 4*3600000).toISOString(), areaActual: 'Diseño', estado: 'asignado' },
+      ],
+    },
+    misLotes: {
+      1: [
+        { id: 301, codigo: 'LOT-401', producto: 'Uniforme Escolar', cliente: 'Colegio Bilingüe', cantidad: 800, prioridad: 'alta', fechaInicio: new Date(ahora - 4*3600000).toISOString(), fechaAsignacion: new Date(ahora - 3*3600000).toISOString(), tiempoReal: 45, estado: 'en_proceso' },
+        { id: 302, codigo: 'LOT-402', producto: 'Bolsa Reutilizable', cliente: 'EcoMarket', cantidad: 2000, prioridad: 'media', fechaInicio: new Date(ahora - 6*3600000).toISOString(), fechaAsignacion: new Date(ahora - 4*3600000).toISOString(), tiempoReal: 120, estado: 'en_proceso' },
+      ],
+      2: [
+        { id: 303, codigo: 'LOT-403', producto: 'Poster Artístico', cliente: 'Galería Moderna', cantidad: 150, prioridad: 'alta', fechaInicio: new Date(ahora - 2*3600000).toISOString(), fechaAsignacion: new Date(ahora - 1*3600000).toISOString(), tiempoReal: 30, estado: 'en_proceso' },
+      ],
+      3: [],
+    },
+    historial: {
+      1: [
+        { id: 401, codigo: 'LOT-501', producto: 'Camiseta Retro', cliente: 'Vintage Store', cantidad: 300, prioridad: 'media', fechaInicio: '2026-05-10T08:00:00', fechaAsignacion: '2026-05-10T08:30:00', fechaFin: '2026-05-10T10:45:00', tiempoReal: 135, estado: 'completado', areaActual: 'Calidad' },
+        { id: 402, codigo: 'LOT-502', producto: 'Gorra Snapback', cliente: 'Urban Wear', cantidad: 500, prioridad: 'alta', fechaInicio: '2026-05-09T14:00:00', fechaAsignacion: '2026-05-09T15:00:00', fechaFin: '2026-05-09T17:30:00', tiempoReal: 150, estado: 'completado', areaActual: 'Calidad' },
+        { id: 403, codigo: 'LOT-503', producto: 'Mochila Sublimada', cliente: 'School Plus', cantidad: 200, prioridad: 'baja', fechaInicio: '2026-05-08T10:00:00', fechaAsignacion: '2026-05-08T10:30:00', fechaFin: '2026-05-08T13:00:00', tiempoReal: 150, estado: 'completado', areaActual: 'Calidad' },
+      ],
+      2: [
+        { id: 404, codigo: 'LOT-504', producto: 'Tarjetas Presentación', cliente: 'Corp Office', cantidad: 1000, prioridad: 'media', fechaInicio: '2026-05-10T09:00:00', fechaAsignacion: '2026-05-10T09:30:00', fechaFin: '2026-05-10T11:00:00', tiempoReal: 90, estado: 'completado', areaActual: 'Calidad' },
+      ],
+      3: [
+        { id: 405, codigo: 'LOT-505', producto: 'Flyer Promocional', cliente: 'Eventos Fest', cantidad: 5000, prioridad: 'alta', fechaInicio: '2026-05-11T08:00:00', fechaAsignacion: '2026-05-11T08:30:00', fechaFin: '2026-05-11T12:00:00', tiempoReal: 210, estado: 'completado', areaActual: 'Calidad' },
+      ],
+    }
+  };
+};
+
+const DEMO_DATA = generarLotesDemo();
 
 // ============================================
 // REDUCER
 // ============================================
 const initialState = {
-  lotesPublicos: new Map(),
-  lotesPrivados: new Map(),
-  misLotes: new Map(),
-  historial: new Map(),
-  estadisticas: {
-    totalTomados: 0,
-    totalCompletados: 0,
-    tiempoPromedio: 0,
-    eficiencia: 0,
-    pendientesPublicos: 0,
-    pendientesPrivados: 0
-  },
+  lotesPublicos: [],
+  lotesPrivados: [],
+  misLotes: [],
+  historial: [],
+  estadisticas: { totalTomados: 0, totalCompletados: 0, tiempoPromedio: 0, eficiencia: 0, pendientesPublicos: 0, pendientesPrivados: 0 },
   loading: false,
   error: null,
-  lastUpdate: null
 };
 
 function buzonReducer(state, action) {
   switch (action.type) {
-    case 'SET_LOTES_PUBLICOS':
-      return { ...state, lotesPublicos: new Map(action.payload.map(lote => [lote.id, lote])) };
-    case 'ADD_LOTE_PUBLICO':
-      if (state.lotesPublicos.has(action.payload.id)) return state;
-      return { ...state, lotesPublicos: new Map([...state.lotesPublicos, [action.payload.id, action.payload]]) };
-    case 'REMOVE_LOTE_PUBLICO':
-      const newPublicos = new Map(state.lotesPublicos);
-      newPublicos.delete(action.payload);
-      return { ...state, lotesPublicos: newPublicos };
-    case 'SET_LOTES_PRIVADOS':
-      return { ...state, lotesPrivados: new Map(action.payload.map(lote => [lote.id, lote])) };
-    case 'ADD_LOTE_PRIVADO':
-      if (state.lotesPrivados.has(action.payload.id)) return state;
-      return { ...state, lotesPrivados: new Map([...state.lotesPrivados, [action.payload.id, action.payload]]) };
-    case 'REMOVE_LOTE_PRIVADO':
-      const newPrivados = new Map(state.lotesPrivados);
-      newPrivados.delete(action.payload);
-      return { ...state, lotesPrivados: newPrivados };
-    case 'SET_MIS_LOTES':
-      return { ...state, misLotes: new Map(action.payload.map(lote => [lote.id, lote])) };
-    case 'ADD_MIS_LOTES':
-      if (state.misLotes.has(action.payload.id)) return state;
-      return { ...state, misLotes: new Map([...state.misLotes, [action.payload.id, action.payload]]) };
-    case 'REMOVE_MIS_LOTES':
-      const newMisLotes = new Map(state.misLotes);
-      newMisLotes.delete(action.payload);
-      return { ...state, misLotes: newMisLotes };
-    case 'UPDATE_MIS_LOTES':
-      const updatedMisLotes = new Map(state.misLotes);
-      if (updatedMisLotes.has(action.payload.id)) {
-        updatedMisLotes.set(action.payload.id, { ...updatedMisLotes.get(action.payload.id), ...action.payload.data });
-      }
-      return { ...state, misLotes: updatedMisLotes };
-    case 'SET_HISTORIAL':
-      return { ...state, historial: new Map(action.payload.map(lote => [lote.id, lote])) };
-    case 'ADD_HISTORIAL':
-      if (state.historial.has(action.payload.id)) return state;
-      return { ...state, historial: new Map([...state.historial, [action.payload.id, action.payload]]) };
-    case 'SET_ESTADISTICAS':
-      return { ...state, estadisticas: { ...state.estadisticas, ...action.payload } };
-    case 'SET_LOADING':
-      return { ...state, loading: action.payload };
-    case 'SET_ERROR':
-      return { ...state, error: action.payload };
-    case 'SET_LAST_UPDATE':
-      return { ...state, lastUpdate: action.payload };
-    default:
-      return state;
+    case 'SET_LOTES_PUBLICOS': return { ...state, lotesPublicos: action.payload };
+    case 'REMOVE_LOTE_PUBLICO': return { ...state, lotesPublicos: state.lotesPublicos.filter(l => l.id !== action.payload) };
+    case 'SET_LOTES_PRIVADOS': return { ...state, lotesPrivados: action.payload };
+    case 'REMOVE_LOTE_PRIVADO': return { ...state, lotesPrivados: state.lotesPrivados.filter(l => l.id !== action.payload) };
+    case 'SET_MIS_LOTES': return { ...state, misLotes: action.payload };
+    case 'ADD_MIS_LOTES': return { ...state, misLotes: [...state.misLotes, action.payload] };
+    case 'REMOVE_MIS_LOTES': return { ...state, misLotes: state.misLotes.filter(l => l.id !== action.payload) };
+    case 'SET_HISTORIAL': return { ...state, historial: action.payload };
+    case 'ADD_HISTORIAL': return { ...state, historial: [...state.historial, action.payload] };
+    case 'SET_ESTADISTICAS': return { ...state, estadisticas: { ...state.estadisticas, ...action.payload } };
+    case 'SET_LOADING': return { ...state, loading: action.payload };
+    case 'SET_ERROR': return { ...state, error: action.payload };
+    default: return state;
   }
 }
 
 const BuzonGeneral = () => {
-  const { agregarEvento: agregarEventoGlobal } = useProduccion();
-  const { agregarNotificacion } = useEvent();
-
   const [state, dispatch] = useReducer(buzonReducer, initialState);
   const { lotesPublicos, lotesPrivados, misLotes, historial, estadisticas, loading, error } = state;
 
   const [disenadorActual, setDisenadorActual] = useState(null);
-  const [disenadoresRegistrados, setDisenadoresRegistrados] = useState([]);
   const [codigoDisenador, setCodigoDisenador] = useState('');
   const [codigoValidacion, setCodigoValidacion] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [tipoMensaje, setTipoMensaje] = useState('info');
   const [vistaActiva, setVistaActiva] = useState('buzon-publico');
   const [modoOscuro, setModoOscuro] = useState(false);
-  const [vistaCompacta, setVistaCompacta] = useState(false);
   const [vista, setVista] = useState('grid');
   const [busqueda, setBusqueda] = useState('');
   const [filtroPrioridad, setFiltroPrioridad] = useState('todas');
   const [mostrarEstadisticas, setMostrarEstadisticas] = useState(false);
-  const [mostrarFiltros, setMostrarFiltros] = useState(false);
   const [showModalValidar, setShowModalValidar] = useState(false);
   const [showModalFinalizar, setShowModalFinalizar] = useState(false);
   const [loteParaTomar, setLoteParaTomar] = useState(null);
   const [loteParaFinalizar, setLoteParaFinalizar] = useState(null);
   const [origenLote, setOrigenLote] = useState(null);
   const [notificacionesLlegada, setNotificacionesLlegada] = useState([]);
-  const [filtrosAvanzados, setFiltrosAvanzados] = useState({ cliente: '', producto: '' });
-  const [reconnectAttempts, setReconnectAttempts] = useState(0);
-
-  const wsRef = useRef(null);
-  const timersRef = useRef({ interval: null, loteTimers: new Map() });
-  const abortControllerRef = useRef(null);
+  const [ultimoMovimiento, setUltimoMovimiento] = useState(null);
 
   const mostrarMensaje = useCallback((texto, tipo = 'info') => {
     setMensaje(texto);
     setTipoMensaje(tipo);
-    setTimeout(() => setMensaje(''), 5000);
-  }, []);
-
-  const agregarNotificacionLlegada = useCallback((mensaje, tipo) => {
-    const id = Date.now() + Math.random();
-    setNotificacionesLlegada(prev => [...prev, { id, mensaje, tipo }]);
-    setTimeout(() => setNotificacionesLlegada(prev => prev.filter(n => n.id !== id)), 5000);
+    setTimeout(() => setMensaje(''), 4000);
   }, []);
 
   // ============================================
-  // API SERVICE - CORREGIDO CON RUTAS CORRECTAS
+  // CARGAR DATOS DEMO
   // ============================================
-  const apiService = useMemo(() => ({
-    async fetchDisenadores() {
-      const response = await fetch(`${API_URL}/disenadores`);
-      if (!response.ok) throw new Error('Error al obtener diseñadores');
-      const data = await response.json();
-      return Array.isArray(data) ? data : [];
-    },
-    
-    async login(codigo) {
-      const response = await fetch(`${API_URL}/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: codigo.toUpperCase() })
-      });
-      if (!response.ok) throw new Error('Error en login');
-      return response.json();
-    },
-
-    async fetchLotesPublicos() {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-      try {
-        // ✅ RUTA CORRECTA: GET /api/diseno/lotes-publicos
-        const response = await fetch(`${API_URL}/lotes-publicos`, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        if (!response.ok) throw new Error(`Error ${response.status}`);
-        const data = await response.json();
-        console.log('📦 Lotes públicos:', data?.length || 0);
-        return Array.isArray(data) ? data : [];
-      } catch (error) {
-        clearTimeout(timeoutId);
-        throw error;
-      }
-    },
-    
-    async fetchLotesPrivados(disenadorId) {
-      try {
-        // ✅ RUTA CORREGIDA: GET /api/diseno/buzon-privado/:id
-        const response = await fetch(`${API_URL}/buzon-privado/${disenadorId}`);
-        if (!response.ok) {
-          console.warn(`⚠️ Lotes privados: ${response.status}`);
-          return [];
-        }
-        const data = await response.json();
-        console.log('🔒 Lotes privados:', data?.length || 0);
-        return Array.isArray(data) ? data : [];
-      } catch (error) {
-        console.warn('⚠️ Error lotes privados:', error.message);
-        return [];
-      }
-    },
-    
-    async fetchMisLotes(disenadorId) {
-      try {
-        // ✅ RUTA CORRECTA: GET /api/diseno/mis-lotes/:id
-        const response = await fetch(`${API_URL}/mis-lotes/${disenadorId}`);
-        if (!response.ok) throw new Error('Error al obtener mis lotes');
-        const data = await response.json();
-        console.log('⚡ Mis lotes:', data?.length || 0);
-        return Array.isArray(data) ? data : [];
-      } catch (error) {
-        console.warn('⚠️ Error mis lotes:', error.message);
-        return [];
-      }
-    },
-    
-    async fetchHistorial(disenadorId) {
-      try {
-        // ✅ RUTA CORRECTA: GET /api/diseno/historial/:id
-        const response = await fetch(`${API_URL}/historial/${disenadorId}`);
-        if (!response.ok) throw new Error('Error al obtener historial');
-        const data = await response.json();
-        console.log('📜 Historial:', data?.length || 0);
-        return Array.isArray(data) ? data : [];
-      } catch (error) {
-        console.warn('⚠️ Error historial:', error.message);
-        return [];
-      }
-    },
-    
-    async fetchEstadisticas(disenadorId) {
-      try {
-        // ✅ RUTA CORRECTA: GET /api/diseno/estadisticas/:id
-        const response = await fetch(`${API_URL}/estadisticas/${disenadorId}`);
-        if (!response.ok) throw new Error('Error al obtener estadísticas');
-        const data = await response.json();
-        return {
-          totalTomados: data?.enProceso || 0,
-          totalCompletados: data?.completados || 0,
-          tiempoPromedio: data?.tiempoPromedio || 0,
-          eficiencia: data?.eficiencia || 0
-        };
-      } catch (error) {
-        console.warn('⚠️ Error estadísticas:', error.message);
-        return { totalTomados: 0, totalCompletados: 0, tiempoPromedio: 0, eficiencia: 0 };
-      }
-    },
-    
-    async tomarLote(loteId, disenadorId, tipoAsignacion) {
-      // ✅ RUTA CORRECTA: PUT /api/diseno/tomar-lote/:id
-      const response = await fetch(`${API_URL}/tomar-lote/${loteId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ disenadorId, tipoAsignacion, fechaAsignacion: new Date().toISOString() })
-      });
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Error al tomar lote');
-      }
-      return response.json();
-    },
-    
-    async finalizarLote(loteId, tiempoReal) {
-      // ✅ RUTA CORRECTA: PUT /api/diseno/finalizar-lote/:id
-      const response = await fetch(`${API_URL}/finalizar-lote/${loteId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          tiempoReal, 
-          fechaFin: new Date().toISOString(), 
-          areaActual: 'Calidad' 
-        })
-      });
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Error al finalizar lote');
-      }
-      return response.json();
-    },
-    
-    async registrarEvento(evento) {
-      try {
-        const response = await fetch(`http://localhost:5001/api/eventos`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(evento)
-        });
-        return response.ok ? response.json() : null;
-      } catch (error) {
-        console.warn('No se pudo registrar evento:', error);
-        return null;
-      }
-    }
-  }), []);
-
-  // ============================================
-  // CARGA DE DATOS
-  // ============================================
-  const cargarDatosCompletos = useCallback(async (disenadorId) => {
-    if (abortControllerRef.current) abortControllerRef.current.abort();
-    abortControllerRef.current = new AbortController();
+  const cargarDatosDemo = useCallback((disenadorId) => {
     dispatch({ type: 'SET_LOADING', payload: true });
-
-    try {
-      const [publicos, privados, misLotesAsignados, historialCompletados, estadisticasData] = await Promise.all([
-        apiService.fetchLotesPublicos(),
-        apiService.fetchLotesPrivados(disenadorId),
-        apiService.fetchMisLotes(disenadorId),
-        apiService.fetchHistorial(disenadorId),
-        apiService.fetchEstadisticas(disenadorId)
-      ]);
-
-      console.log('📦 Públicos:', publicos?.length, '🔒 Privados:', privados?.length, '⚡ Mis:', misLotesAsignados?.length);
-
+    
+    setTimeout(() => {
+      const publicos = DEMO_DATA.publicos;
+      const privados = DEMO_DATA.privados[disenadorId] || [];
+      const misLotesData = DEMO_DATA.misLotes[disenadorId] || [];
+      const historialData = DEMO_DATA.historial[disenadorId] || [];
+      
       dispatch({ type: 'SET_LOTES_PUBLICOS', payload: publicos });
       dispatch({ type: 'SET_LOTES_PRIVADOS', payload: privados });
-      dispatch({ type: 'SET_MIS_LOTES', payload: misLotesAsignados });
-      dispatch({ type: 'SET_HISTORIAL', payload: historialCompletados });
-
+      dispatch({ type: 'SET_MIS_LOTES', payload: misLotesData });
+      dispatch({ type: 'SET_HISTORIAL', payload: historialData });
+      
       dispatch({
         type: 'SET_ESTADISTICAS',
         payload: {
-          totalTomados: estadisticasData?.totalTomados || misLotesAsignados.length,
-          totalCompletados: estadisticasData?.totalCompletados || historialCompletados.length,
-          tiempoPromedio: estadisticasData?.tiempoPromedio || 0,
-          eficiencia: estadisticasData?.eficiencia || 0,
+          totalTomados: misLotesData.length,
+          totalCompletados: historialData.length,
+          tiempoPromedio: historialData.length > 0 ? Math.round(historialData.reduce((s, l) => s + (l.tiempoReal || 0), 0) / historialData.length) : 0,
+          eficiencia: historialData.length > 0 ? Math.round((historialData.length / (historialData.length + misLotesData.length || 1)) * 100) : 0,
           pendientesPublicos: publicos.length,
           pendientesPrivados: privados.length
         }
       });
-
-      dispatch({ type: 'SET_LAST_UPDATE', payload: new Date() });
-      dispatch({ type: 'SET_ERROR', payload: null });
-    } catch (error) {
-      if (error.name !== 'AbortError') {
-        console.error('Error cargando datos:', error);
-        dispatch({ type: 'SET_ERROR', payload: error.message });
-      }
-    } finally {
+      
       dispatch({ type: 'SET_LOADING', payload: false });
-    }
-  }, [apiService]);
-
-  // ================ TIMERS ================
-  const iniciarTimerLote = useCallback((loteId, fechaAsignacion) => {
-    if (timersRef.current.loteTimers.has(loteId)) clearInterval(timersRef.current.loteTimers.get(loteId));
-    const timer = setInterval(() => {
-      const tiempoActual = Math.floor((Date.now() - new Date(fechaAsignacion).getTime()) / 60000);
-      dispatch({ type: 'UPDATE_MIS_LOTES', payload: { id: loteId, data: { tiempoActual } } });
-    }, 1000);
-    timersRef.current.loteTimers.set(loteId, timer);
+    }, 500);
   }, []);
 
-  const limpiarTimersLotes = useCallback(() => {
-    timersRef.current.loteTimers.forEach(timer => clearInterval(timer));
-    timersRef.current.loteTimers.clear();
-  }, []);
-
-  // ================ AUTENTICACIÓN ================
+  // ============================================
+  // LOGIN DEMO
+  // ============================================
   const loginDisenador = useCallback(async (codigo) => {
     dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const result = await apiService.login(codigo);
-      if (result.success && result.disenador) {
-        const disenador = result.disenador;
-        setDisenadorActual(disenador);
-        localStorage.setItem('disenador', JSON.stringify(disenador));
-        if (result.token) localStorage.setItem('token', result.token);
-        await cargarDatosCompletos(disenador.id);
-        mostrarMensaje(`✅ Bienvenido ${disenador.nombre}`, 'exito');
-        if (agregarNotificacion) agregarNotificacion(`👨‍🎨 ${disenador.nombre} ha iniciado sesión`, 'success');
-        iniciarWebSocket();
-      } else {
-        mostrarMensaje('❌ Código de diseñador no válido', 'error');
-      }
-    } catch (error) {
-      console.error('Error en login:', error);
-      mostrarMensaje('❌ Error al conectar con el servidor', 'error');
-    } finally {
+    
+    await new Promise(resolve => setTimeout(resolve, 600));
+    
+    const disenador = DEMO_DISENADORES.find(d => d.codigo === codigo.toUpperCase());
+    
+    if (disenador) {
+      setDisenadorActual(disenador);
+      localStorage.setItem('disenador', JSON.stringify(disenador));
+      cargarDatosDemo(disenador.id);
+      mostrarMensaje(`✅ Bienvenido ${disenador.nombre}`, 'exito');
+    } else {
+      mostrarMensaje('❌ Código no válido. Usa: NHA25036, DIS002, DIS003', 'error');
       dispatch({ type: 'SET_LOADING', payload: false });
     }
-  }, [apiService, cargarDatosCompletos, agregarNotificacion, mostrarMensaje]);
+  }, [cargarDatosDemo, mostrarMensaje]);
 
-  // ================ CARGAR DISEÑADORES ================
-  const cargarDisenadores = useCallback(async () => {
-    try {
-      const disenadores = await apiService.fetchDisenadores();
-      if (disenadores.length > 0) {
-        setDisenadoresRegistrados(disenadores);
-        console.log('👥 Diseñadores cargados:', disenadores.length);
-      }
-    } catch (error) {
-      console.error('Error cargando diseñadores:', error);
-    }
-  }, [apiService]);
-
-  // ================ CERRAR SESIÓN ================
+  // ============================================
+  // CERRAR SESIÓN
+  // ============================================
   const cerrarSesion = useCallback(() => {
     setDisenadorActual(null);
     dispatch({ type: 'SET_LOTES_PUBLICOS', payload: [] });
@@ -394,36 +189,37 @@ const BuzonGeneral = () => {
     dispatch({ type: 'SET_HISTORIAL', payload: [] });
     setVistaActiva('buzon-publico');
     localStorage.removeItem('disenador');
-    localStorage.removeItem('token');
-    if (timersRef.current.interval) clearInterval(timersRef.current.interval);
-    limpiarTimersLotes();
-    if (wsRef.current) wsRef.current.close();
-    mostrarMensaje('👋 Sesión cerrada', 'info');
-  }, [limpiarTimersLotes, mostrarMensaje]);
+    setCodigoDisenador('');
+  }, []);
 
-  // ================ OPERACIONES DE LOTES ================
-  const tomarLote = useCallback((lote, tipo, origen) => {
+  // ============================================
+  // TOMAR LOTE
+  // ============================================
+  const tomarLote = useCallback((lote, origen) => {
     if (!disenadorActual) return;
-    if (estadisticas.totalTomados >= MAX_LOTES_SIMULTANEOS) {
-      mostrarMensaje(`⚠️ Máximo ${MAX_LOTES_SIMULTANEOS} lotes en proceso`, 'warning');
-      return;
-    }
     setLoteParaTomar(lote);
     setOrigenLote(origen);
     setShowModalValidar(true);
     setCodigoValidacion('');
-  }, [disenadorActual, estadisticas.totalTomados, mostrarMensaje]);
+  }, [disenadorActual]);
 
-  const validarYTomalLote = useCallback(async () => {
+  const validarYTomalLote = useCallback(() => {
     if (!loteParaTomar || !disenadorActual) return;
+    
     if (codigoValidacion.toUpperCase() !== disenadorActual.codigo) {
       mostrarMensaje(`❌ Código incorrecto. Tu código es: ${disenadorActual.codigo}`, 'error');
       return;
     }
+    
     dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const tipoAsignacion = origenLote === 'publico' ? 'publica' : 'privada';
-      const loteActualizado = await apiService.tomarLote(loteParaTomar.id, disenadorActual.id, tipoAsignacion);
+    
+    setTimeout(() => {
+      const loteTomado = {
+        ...loteParaTomar,
+        fechaAsignacion: new Date().toISOString(),
+        tiempoReal: 0,
+        estado: 'en_proceso'
+      };
       
       if (origenLote === 'publico') {
         dispatch({ type: 'REMOVE_LOTE_PUBLICO', payload: loteParaTomar.id });
@@ -431,8 +227,7 @@ const BuzonGeneral = () => {
         dispatch({ type: 'REMOVE_LOTE_PRIVADO', payload: loteParaTomar.id });
       }
       
-      dispatch({ type: 'ADD_MIS_LOTES', payload: loteActualizado });
-      iniciarTimerLote(loteActualizado.id, loteActualizado.fechaAsignacion);
+      dispatch({ type: 'ADD_MIS_LOTES', payload: loteTomado });
       
       dispatch({
         type: 'SET_ESTADISTICAS',
@@ -443,175 +238,136 @@ const BuzonGeneral = () => {
         }
       });
       
+      setUltimoMovimiento({ lote: loteParaTomar.codigo, accion: 'tomado', origen: origenLote });
+      setTimeout(() => setUltimoMovimiento(null), 3000);
+      
       mostrarMensaje(`✅ Lote ${loteParaTomar.codigo} tomado del buzón ${origenLote === 'publico' ? 'Público' : 'Privado'}`, 'exito');
-      if (agregarNotificacion) agregarNotificacion(`📦 ${disenadorActual.nombre} tomó ${loteParaTomar.codigo}`, 'success');
-      if (agregarEventoGlobal) {
-        agregarEventoGlobal('movimiento', {
-          lote: loteParaTomar.codigo,
-          desde: `Buzón ${origenLote === 'publico' ? 'Público' : 'Privado'}`,
-          hacia: 'Diseño',
-          disenador: disenadorActual.nombre
-        }, 'buzon');
-      }
-    } catch (error) {
-      console.error('Error al tomar lote:', error);
-      mostrarMensaje(`❌ Error: ${error.message}`, 'error');
-    } finally {
+      
       dispatch({ type: 'SET_LOADING', payload: false });
       setShowModalValidar(false);
       setLoteParaTomar(null);
       setOrigenLote(null);
       setCodigoValidacion('');
-    }
-  }, [loteParaTomar, codigoValidacion, disenadorActual, origenLote, estadisticas, 
-      apiService, iniciarTimerLote, agregarEventoGlobal, agregarNotificacion, mostrarMensaje]);
+    }, 400);
+  }, [loteParaTomar, codigoValidacion, disenadorActual, origenLote, estadisticas, mostrarMensaje]);
 
+  // ============================================
+  // FINALIZAR LOTE
+  // ============================================
   const finalizarLote = useCallback((lote) => {
     setLoteParaFinalizar(lote);
     setShowModalFinalizar(true);
   }, []);
 
-  const confirmarFinalizarLote = useCallback(async () => {
-    if (!loteParaFinalizar || !disenadorActual) return;
-    const tiempoTranscurrido = Math.floor((Date.now() - new Date(loteParaFinalizar.fechaAsignacion).getTime()) / 60000);
+  const confirmarFinalizarLote = useCallback(() => {
+    if (!loteParaFinalizar) return;
+    
     dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const loteFinalizado = await apiService.finalizarLote(loteParaFinalizar.id, tiempoTranscurrido);
+    
+    setTimeout(() => {
+      const tiempoTranscurrido = Math.floor((Date.now() - new Date(loteParaFinalizar.fechaAsignacion).getTime()) / 60000);
+      const loteFinalizado = {
+        ...loteParaFinalizar,
+        tiempoReal: tiempoTranscurrido,
+        fechaFin: new Date().toISOString(),
+        estado: 'completado',
+        areaActual: 'Calidad'
+      };
+      
       dispatch({ type: 'REMOVE_MIS_LOTES', payload: loteParaFinalizar.id });
       dispatch({ type: 'ADD_HISTORIAL', payload: loteFinalizado });
-      if (timersRef.current.loteTimers.has(loteParaFinalizar.id)) {
-        clearInterval(timersRef.current.loteTimers.get(loteParaFinalizar.id));
-        timersRef.current.loteTimers.delete(loteParaFinalizar.id);
-      }
+      
       dispatch({
         type: 'SET_ESTADISTICAS',
         payload: {
-          totalTomados: estadisticas.totalTomados - 1,
+          totalTomados: Math.max(0, estadisticas.totalTomados - 1),
           totalCompletados: estadisticas.totalCompletados + 1
         }
       });
+      
+      setUltimoMovimiento({ lote: loteParaFinalizar.codigo, accion: 'finalizado', destino: 'Calidad' });
+      setTimeout(() => setUltimoMovimiento(null), 3000);
+      
       mostrarMensaje(`🎉 Lote ${loteParaFinalizar.codigo} completado en ${tiempoTranscurrido} min → Calidad`, 'exito');
-      if (agregarNotificacion) agregarNotificacion(`🏆 ${disenadorActual.nombre} completó ${loteParaFinalizar.codigo}`, 'success');
-      if (agregarEventoGlobal) {
-        agregarEventoGlobal('movimiento', {
-          lote: loteParaFinalizar.codigo, desde: 'Diseño', hacia: 'Calidad',
-          disenador: disenadorActual.nombre, tiempo: tiempoTranscurrido
-        }, 'buzon');
-      }
-    } catch (error) {
-      console.error('Error al finalizar:', error);
-      mostrarMensaje(`❌ Error: ${error.message}`, 'error');
-    } finally {
+      
       dispatch({ type: 'SET_LOADING', payload: false });
       setShowModalFinalizar(false);
       setLoteParaFinalizar(null);
-    }
-  }, [loteParaFinalizar, disenadorActual, estadisticas, apiService, agregarEventoGlobal, agregarNotificacion, mostrarMensaje]);
+    }, 400);
+  }, [loteParaFinalizar, estadisticas, mostrarMensaje]);
 
-  // ================ WEB SOCKET ================
-  const iniciarWebSocket = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-    try {
-      const ws = new WebSocket(WS_URL);
-      wsRef.current = ws;
-      ws.onopen = () => {
-        console.log('✅ WebSocket conectado');
-        setReconnectAttempts(0);
-      };
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'NUEVO_LOTE' || data.type === 'LOTE_ACTUALIZADO' || data.type === 'MOVIMIENTO_LOTE') {
-            if (disenadorActual) cargarDatosCompletos(disenadorActual.id);
-          }
-        } catch (error) {}
-      };
-      ws.onclose = () => {
-        if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS && disenadorActual) {
-          setTimeout(() => { setReconnectAttempts(prev => prev + 1); iniciarWebSocket(); }, RECONNECT_INTERVAL);
-        }
-      };
-    } catch (error) {}
-  }, [disenadorActual, cargarDatosCompletos, reconnectAttempts]);
-
-  // ================ EXPORTAR REPORTE ================
+  // ============================================
+  // EXPORTAR
+  // ============================================
   const exportarReporte = useCallback(() => {
     let dataToExport = [];
     switch (vistaActiva) {
-      case 'buzon-publico': dataToExport = Array.from(lotesPublicos.values()); break;
-      case 'buzon-privado': dataToExport = Array.from(lotesPrivados.values()); break;
-      case 'mis-lotes': dataToExport = Array.from(misLotes.values()); break;
-      case 'historial': dataToExport = Array.from(historial.values()); break;
+      case 'buzon-publico': dataToExport = lotesPublicos; break;
+      case 'buzon-privado': dataToExport = lotesPrivados; break;
+      case 'mis-lotes': dataToExport = misLotes; break;
+      case 'historial': dataToExport = historial; break;
       default: return;
     }
     if (dataToExport.length === 0) { mostrarMensaje('No hay datos para exportar', 'warning'); return; }
-    const wsData = dataToExport.map(lote => ({
-      'Código': lote.codigo, 'Producto': lote.producto || '-', 'Cliente': lote.cliente || '-',
-      'Cantidad': lote.cantidad || 0, 'Prioridad': lote.prioridad || 'media',
+    
+    const wsData = dataToExport.map(l => ({
+      'Código': l.codigo, 'Producto': l.producto || '-', 'Cliente': l.cliente || '-',
+      'Cantidad': l.cantidad || 0, 'Prioridad': l.prioridad || 'media',
       'Estado': vistaActiva === 'historial' ? 'Completado' : 'En Proceso',
-      'Fecha': lote.fechaAsignacion?.split('T')[0] || '-',
-      'Tiempo (min)': lote.tiempoReal || lote.tiempoActual || '-'
     }));
+    
     const ws = XLSX.utils.json_to_sheet(wsData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Lotes');
-    const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([excelBuffer]), `reporte_${vistaActiva}_${new Date().toISOString().split('T')[0]}.xlsx`);
-    mostrarMensaje(`📥 Reporte exportado: ${dataToExport.length} registros`, 'exito');
+    XLSX.writeFile(wb, `reporte_${vistaActiva}_${new Date().toISOString().split('T')[0]}.xlsx`);
+    mostrarMensaje(`📥 Exportado: ${dataToExport.length} registros`, 'exito');
   }, [vistaActiva, lotesPublicos, lotesPrivados, misLotes, historial, mostrarMensaje]);
 
-  // ================ FILTROS ================
+  // ============================================
+  // FILTROS
+  // ============================================
   const lotesFiltrados = useMemo(() => {
     let lotes = [];
     switch (vistaActiva) {
-      case 'buzon-publico': lotes = Array.from(lotesPublicos.values()); break;
-      case 'buzon-privado': lotes = Array.from(lotesPrivados.values()); break;
-      case 'mis-lotes': lotes = Array.from(misLotes.values()); break;
-      case 'historial': lotes = Array.from(historial.values()); break;
+      case 'buzon-publico': lotes = lotesPublicos; break;
+      case 'buzon-privado': lotes = lotesPrivados; break;
+      case 'mis-lotes': lotes = misLotes; break;
+      case 'historial': lotes = historial; break;
       default: return [];
     }
-    return lotes.filter(lote => {
-      if (busqueda && !lote.codigo?.toLowerCase().includes(busqueda.toLowerCase()) &&
-          !lote.producto?.toLowerCase().includes(busqueda.toLowerCase()) &&
-          !lote.cliente?.toLowerCase().includes(busqueda.toLowerCase())) return false;
-      if (filtroPrioridad !== 'todas' && lote.prioridad !== filtroPrioridad) return false;
-      if (filtrosAvanzados.cliente && !lote.cliente?.toLowerCase().includes(filtrosAvanzados.cliente.toLowerCase())) return false;
-      if (filtrosAvanzados.producto && !lote.producto?.toLowerCase().includes(filtrosAvanzados.producto.toLowerCase())) return false;
+    return lotes.filter(l => {
+      if (busqueda && !l.codigo?.toLowerCase().includes(busqueda.toLowerCase()) &&
+          !l.producto?.toLowerCase().includes(busqueda.toLowerCase()) &&
+          !l.cliente?.toLowerCase().includes(busqueda.toLowerCase())) return false;
+      if (filtroPrioridad !== 'todas' && l.prioridad !== filtroPrioridad) return false;
       return true;
     });
-  }, [vistaActiva, lotesPublicos, lotesPrivados, misLotes, historial, busqueda, filtroPrioridad, filtrosAvanzados]);
+  }, [vistaActiva, lotesPublicos, lotesPrivados, misLotes, historial, busqueda, filtroPrioridad]);
 
-  // ================ EFECTOS ================
-  useEffect(() => { cargarDisenadores(); }, [cargarDisenadores]);
-
+  // ============================================
+  // EFECTOS
+  // ============================================
   useEffect(() => {
     const usuarioGuardado = localStorage.getItem('disenador');
     if (usuarioGuardado) {
       try {
         const user = JSON.parse(usuarioGuardado);
-        if (user && user.codigo) loginDisenador(user.codigo);
-      } catch (error) { localStorage.removeItem('disenador'); }
+        if (user?.codigo) loginDisenador(user.codigo);
+      } catch { localStorage.removeItem('disenador'); }
     }
   }, [loginDisenador]);
 
-  useEffect(() => { setModoOscuro(localStorage.getItem('modoOscuroBuzon') === 'true'); }, []);
-  useEffect(() => { localStorage.setItem('modoOscuroBuzon', modoOscuro); }, [modoOscuro]);
+  useEffect(() => {
+    setModoOscuro(localStorage.getItem('modoOscuroBuzon') === 'true');
+  }, []);
 
   useEffect(() => {
-    if (disenadorActual) {
-      timersRef.current.interval = setInterval(() => cargarDatosCompletos(disenadorActual.id), AUTO_REFRESH_INTERVAL);
-      return () => { if (timersRef.current.interval) clearInterval(timersRef.current.interval); };
-    }
-  }, [disenadorActual, cargarDatosCompletos]);
+    localStorage.setItem('modoOscuroBuzon', modoOscuro);
+  }, [modoOscuro]);
 
-  useEffect(() => {
-    return () => {
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-      limpiarTimersLotes();
-      if (wsRef.current) wsRef.current.close();
-    };
-  }, [limpiarTimersLotes]);
-
+  // ============================================
+  // RENDER
+  // ============================================
   const iniciarSesion = () => {
     const codigo = codigoDisenador.trim().toUpperCase();
     if (!codigo) { mostrarMensaje('❌ Ingresa tu código', 'error'); return; }
@@ -620,45 +376,173 @@ const BuzonGeneral = () => {
 
   if (loading && !disenadorActual) {
     return (
-      <div className="loading-container">
-        <div className="loading-spinner"></div>
-        <p>Cargando sistema...</p>
-      </div>
-    );
-  }
-
-  if (error && !disenadorActual) {
-    return (
-      <div className="error-container">
-        <div className="error-icon">⚠️</div>
-        <h3>Error de conexión</h3>
-        <p>{error}</p>
-        <button onClick={() => window.location.reload()}>Reintentar</button>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div className="loading-spinner"></div>
+          <p style={{ color: '#64748b', marginTop: '16px' }}>Cargando Buzón de Diseño...</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className={`buzon-diseno-empresarial ${modoOscuro ? 'dark-mode' : ''} ${vistaCompacta ? 'compact-view' : ''}`}>
-      
-      {/* NOTIFICACIONES FLOTANTES */}
-      <div className="notificaciones-llegada">
-        {notificacionesLlegada.map(notif => (
-          <div key={notif.id} className={`notif-llegada ${notif.tipo} animate-slide-right`}>
-            <span className="notif-icon">{notif.tipo === 'publico' ? '📋' : '🔒'}</span>
-            <span className="notif-mensaje">{notif.mensaje}</span>
-          </div>
-        ))}
+    <div className={`buzon-diseno-empresarial ${modoOscuro ? 'dark-mode' : ''}`}>
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', system-ui, sans-serif; }
+        .buzon-diseno-empresarial { min-height: 100vh; background: ${modoOscuro ? '#0f172a' : '#f8fafc'}; color: ${modoOscuro ? '#e2e8f0' : '#1e293b'}; padding: 24px; transition: all 0.3s; }
+        .buzon-diseno-empresarial.dark-mode { background: #0f172a; color: #e2e8f0; }
+        
+        .header-empresarial { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 20px 24px; margin-bottom: 24px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .header-container { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+        .logo-empresarial { display: flex; align-items: center; gap: 12px; }
+        .logo-icon { font-size: 32px; }
+        .logo-info h1 { font-size: 20px; font-weight: 800; }
+        .logo-info span { font-size: 12px; color: #94a3b8; }
+        .time-digital { font-size: 20px; font-weight: 700; font-family: monospace; }
+        .date-info { font-size: 12px; color: #94a3b8; }
+        
+        .action-btn { padding: 10px 16px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; border-radius: 10px; cursor: pointer; background: ${modoOscuro ? '#1e293b' : 'white'}; font-size: 16px; transition: all 0.2s; }
+        .action-btn:hover { background: ${modoOscuro ? '#334155' : '#f1f5f9'}; }
+        
+        .login-empresarial { display: flex; justify-content: center; padding: 60px 20px; }
+        .login-card { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 20px; padding: 40px; max-width: 500px; width: 100%; text-align: center; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        .login-card h2 { font-size: 24px; margin-bottom: 8px; }
+        .login-card p { color: #94a3b8; margin-bottom: 24px; font-size: 14px; }
+        .login-icon { font-size: 56px; margin-bottom: 16px; }
+        .input-group { display: flex; align-items: center; background: ${modoOscuro ? '#0f172a' : '#f1f5f9'}; border-radius: 12px; padding: 4px; margin-bottom: 16px; border: 2px solid transparent; transition: all 0.2s; }
+        .input-group:focus-within { border-color: #3b82f6; }
+        .input-icon { padding: 0 12px; font-size: 18px; }
+        .input-group input { flex: 1; padding: 14px; border: none; background: transparent; font-size: 16px; color: inherit; outline: none; }
+        .login-btn { width: 100%; padding: 14px; background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: white; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .login-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 25px rgba(59,130,246,0.3); }
+        .login-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        
+        .codigos-help { margin-top: 24px; padding-top: 16px; border-top: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .codigos-help > span { font-size: 11px; color: #94a3b8; font-weight: 600; display: block; margin-bottom: 12px; }
+        .codigos-grid { display: flex; flex-direction: column; gap: 8px; }
+        .codigo-card { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; cursor: pointer; transition: all 0.2s; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .codigo-card:hover { background: ${modoOscuro ? '#334155' : '#f1f5f9'}; transform: translateX(4px); }
+        .codigo-avatar { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 14px; }
+        .codigo-info strong { display: block; font-size: 14px; }
+        .codigo-info span { font-size: 12px; color: #94a3b8; }
+        
+        .perfil-empresarial { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 20px 24px; margin-bottom: 24px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .perfil-container { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+        .avatar { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 22px; }
+        .info-section h2 { font-size: 18px; font-weight: 700; }
+        .badges { display: flex; gap: 8px; margin-top: 6px; }
+        .badge { padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 600; }
+        .logout-btn { margin-left: auto; padding: 10px 20px; background: #ef4444; color: white; border: none; border-radius: 10px; cursor: pointer; font-weight: 600; transition: all 0.2s; }
+        .logout-btn:hover { background: #dc2626; }
+        
+        .stats-panel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+        .stat-card { background: ${modoOscuro ? '#0f172a' : '#f1f5f9'}; padding: 12px; border-radius: 12px; text-align: center; }
+        .stat-value { font-size: 22px; font-weight: 800; }
+        .stat-label { font-size: 11px; color: #94a3b8; }
+        
+        .tabs-empresarial { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+        .tabs-container { display: flex; gap: 4px; background: ${modoOscuro ? '#1e293b' : '#e2e8f0'}; padding: 4px; border-radius: 12px; }
+        .tab { padding: 10px 20px; border: none; background: transparent; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 13px; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; transition: all 0.2s; display: flex; align-items: center; gap: 6px; }
+        .tab.active { background: #3b82f6; color: white; }
+        .tab .badge { background: #ef4444; color: white; min-width: 20px; height: 20px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 10px; }
+        .tab .badge.warning { background: #f59e0b; }
+        
+        .actions-container { display: flex; gap: 8px; align-items: center; }
+        .export-btn { padding: 8px 16px; background: #10b981; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 12px; }
+        .view-toggle { display: flex; gap: 4px; background: ${modoOscuro ? '#1e293b' : '#e2e8f0'}; padding: 4px; border-radius: 8px; }
+        .view-btn { padding: 6px 12px; border: none; background: transparent; border-radius: 6px; cursor: pointer; }
+        .view-btn.active { background: #3b82f6; color: white; }
+        
+        .filtros-empresarial { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+        .search-box { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 10px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .search-box input { border: none; background: transparent; outline: none; color: inherit; font-size: 14px; width: 200px; }
+        .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+        .filters select, .filters input { padding: 10px 16px; border-radius: 10px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; background: ${modoOscuro ? '#1e293b' : 'white'}; color: inherit; font-size: 13px; }
+        
+        .grid-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+        .lote-card { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 20px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; transition: all 0.3s; animation: fadeIn 0.4s ease; }
+        .lote-card:hover { transform: translateY(-4px); box-shadow: 0 12px 40px rgba(0,0,0,0.1); }
+        .lote-card.alta { border-left: 4px solid #ef4444; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .lote-codigo { font-weight: 800; font-size: 16px; }
+        .priority-badge { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+        .priority-badge.alta { background: #fee2e2; color: #991b1b; }
+        .card-body h4 { font-size: 15px; margin-bottom: 8px; }
+        .details { font-size: 13px; color: #64748b; display: grid; gap: 4px; }
+        .dark-mode .details { color: #94a3b8; }
+        .btn-tomar, .btn-finalizar { width: 100%; padding: 10px; margin-top: 12px; border: none; border-radius: 10px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .btn-tomar { background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: white; }
+        .btn-finalizar { background: linear-gradient(135deg, #10b981, #059669); color: white; }
+        .btn-tomar:hover, .btn-finalizar:hover { transform: translateY(-1px); }
+        
+        .table-container { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { text-align: left; padding: 14px 12px; border-bottom: 2px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; color: #94a3b8; font-weight: 600; font-size: 11px; text-transform: uppercase; }
+        td { padding: 12px; border-bottom: 1px solid ${modoOscuro ? '#1e293b' : '#f1f5f9'}; }
+        .code { font-weight: 700; }
+        .action-btn-tabla { padding: 6px 12px; border: none; border-radius: 8px; cursor: pointer; font-size: 16px; background: transparent; }
+        .action-btn-tabla.tomar { color: #3b82f6; }
+        .action-btn-tabla.finalizar { color: #10b981; }
+        
+        .floating-message { position: fixed; top: 80px; right: 20px; z-index: 1000; padding: 14px 24px; border-radius: 30px; font-weight: 600; box-shadow: 0 8px 30px rgba(0,0,0,0.15); animation: slideDown 0.3s ease; display: flex; align-items: center; gap: 8px; }
+        .floating-message.exito { background: #10b981; color: white; }
+        .floating-message.error { background: #ef4444; color: white; }
+        .floating-message.info { background: #3b82f6; color: white; }
+        @keyframes slideDown { from { transform: translateY(-20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .movimiento-notificacion { position: fixed; bottom: 20px; right: 20px; background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: white; padding: 12px 20px; border-radius: 30px; z-index: 1000; animation: slideUp 0.3s ease; font-weight: 500; }
+        @keyframes slideUp { from { transform: translateY(100px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 2000; backdrop-filter: blur(4px); }
+        .modal-container { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 20px; padding: 32px; max-width: 450px; width: 90%; position: relative; }
+        .modal-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer; font-size: 16px; background: ${modoOscuro ? '#334155' : '#e2e8f0'}; color: inherit; }
+        .modal-icon { font-size: 40px; text-align: center; margin-bottom: 12px; }
+        .modal-container h2 { font-size: 20px; text-align: center; margin-bottom: 8px; }
+        .modal-container > p { text-align: center; color: #94a3b8; font-size: 13px; margin-bottom: 20px; }
+        .modal-lote { display: flex; justify-content: space-between; padding: 12px; background: ${modoOscuro ? '#0f172a' : '#f1f5f9'}; border-radius: 10px; margin-bottom: 16px; }
+        .modal-tiempo, .modal-destino { display: flex; justify-content: space-between; padding: 8px 12px; margin-bottom: 8px; }
+        .input-validacion { display: flex; align-items: center; background: ${modoOscuro ? '#0f172a' : '#f1f5f9'}; border-radius: 10px; padding: 4px; margin-bottom: 8px; border: 2px solid transparent; }
+        .input-validacion:focus-within { border-color: #3b82f6; }
+        .validacion-input { flex: 1; padding: 12px; border: none; background: transparent; font-size: 16px; outline: none; color: inherit; }
+        .modal-help { text-align: center; font-size: 12px; color: #94a3b8; margin-bottom: 20px; }
+        .modal-actions { display: flex; gap: 12px; }
+        .btn-cancelar { flex: 1; padding: 12px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; border-radius: 10px; cursor: pointer; background: transparent; color: inherit; font-weight: 600; }
+        .btn-confirmar { flex: 1; padding: 12px; border: none; border-radius: 10px; cursor: pointer; font-weight: 600; background: #3b82f6; color: white; }
+        .btn-confirmar.success { background: #10b981; }
+        
+        .loading-spinner { width: 40px; height: 40px; border: 3px solid #e2e8f0; border-top-color: #3b82f6; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        @media (max-width: 768px) {
+          .buzon-diseno-empresarial { padding: 12px; }
+          .grid-container { grid-template-columns: 1fr; }
+          .stats-panel { grid-template-columns: repeat(2, 1fr); }
+          .filtros-empresarial { flex-direction: column; }
+        }
+      `}</style>
+
+      {/* BANNER DEMO */}
+      <div style={{ background: 'linear-gradient(135deg, #667eea, #764ba2)', color: 'white', padding: '10px 20px', borderRadius: '12px', marginBottom: '16px', textAlign: 'center', fontWeight: 600, fontSize: '14px' }}>
+        🎯 MODO DEMO · Buzón de Diseño · Códigos: NHA25036, DIS002, DIS003
       </div>
-      
-      {/* MENSAJE FLOTANTE */}
+
+      {/* NOTIFICACIÓN FLOTANTE */}
       {mensaje && (
-        <div className={`floating-message ${tipoMensaje} animate-slide-down`}>
-          <span className="message-icon">{tipoMensaje === 'exito' ? '✅' : tipoMensaje === 'error' ? '❌' : 'ℹ️'}</span>
-          <span className="message-text">{mensaje}</span>
+        <div className={`floating-message ${tipoMensaje}`}>
+          <span>{tipoMensaje === 'exito' ? '✅' : tipoMensaje === 'error' ? '❌' : 'ℹ️'}</span>
+          <span>{mensaje}</span>
         </div>
       )}
-      
+
+      {/* ÚLTIMO MOVIMIENTO */}
+      {ultimoMovimiento && (
+        <div className="movimiento-notificacion">
+          {ultimoMovimiento.accion === 'tomado' ? '📌' : '✅'} {ultimoMovimiento.lote} {ultimoMovimiento.accion === 'tomado' ? 'tomado' : '→ Calidad'}
+        </div>
+      )}
+
       {/* HEADER */}
       <div className="header-empresarial">
         <div className="header-container">
@@ -666,59 +550,55 @@ const BuzonGeneral = () => {
             <div className="logo-icon">🎨</div>
             <div className="logo-info">
               <h1>BUZÓN DE DISEÑO</h1>
-              <span>Centro de Gestión Creativa | v4.0</span>
+              <span>Centro de Gestión Creativa | v5.0 DEMO</span>
             </div>
-            {disenadorActual && (
-              <div className="status-badge">
-                <span className="status-dot"></span>
-                <span>{wsRef.current?.readyState === WebSocket.OPEN ? 'TIEMPO REAL' : 'OFFLINE'}</span>
-              </div>
-            )}
           </div>
           <div className="header-actions">
             <button className="action-btn" onClick={() => setModoOscuro(!modoOscuro)}>{modoOscuro ? '☀️' : '🌙'}</button>
-            <button className="action-btn" onClick={() => setVistaCompacta(!vistaCompacta)}>{vistaCompacta ? '🔲' : '📱'}</button>
             <div className="time-info">
               <div className="time-digital">{new Date().toLocaleTimeString()}</div>
-              <div className="date-info">{new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+              <div className="date-info">{new Date().toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
             </div>
           </div>
         </div>
       </div>
-      
+
       {/* LOGIN */}
       {!disenadorActual ? (
         <div className="login-empresarial">
           <div className="login-card">
-            <div className="login-icon"><div className="icon-3d">🎨</div></div>
+            <div className="login-icon">🎨</div>
             <h2>Acceso Diseñadores</h2>
-            <p>Ingresa tu código personal para acceder al buzón</p>
+            <p>Ingresa tu código para acceder al buzón</p>
             <div className="login-form">
               <div className="input-group">
                 <span className="input-icon">🔑</span>
-                <input type="text" className={loading ? 'loading' : ''} value={codigoDisenador}
+                <input
+                  type="text"
+                  value={codigoDisenador}
                   onChange={(e) => setCodigoDisenador(e.target.value.toUpperCase())}
                   onKeyDown={(e) => e.key === 'Enter' && iniciarSesion()}
-                  placeholder="Ej: NHA25036" disabled={loading} autoFocus />
-                {codigoDisenador && <button className="clear-btn" onClick={() => setCodigoDisenador('')}>✕</button>}
+                  placeholder="Ej: NHA25036"
+                  disabled={loading}
+                  autoFocus
+                />
+                {codigoDisenador && <button className="action-btn" onClick={() => setCodigoDisenador('')}>✕</button>}
               </div>
               <button className="login-btn" onClick={iniciarSesion} disabled={loading}>
-                {loading ? <div className="spinner"></div> : <>Ingresar <span className="arrow">→</span></>}
+                {loading ? 'Verificando...' : 'Ingresar →'}
               </button>
             </div>
-            {disenadoresRegistrados.length > 0 && (
-              <div className="codigos-help">
-                <span>CÓDIGOS DISPONIBLES</span>
-                <div className="codigos-grid">
-                  {disenadoresRegistrados.map(d => (
-                    <div key={d.id} className="codigo-card" onClick={() => setCodigoDisenador(d.codigo)}>
-                      <div className="codigo-avatar" style={{ background: d.color }}>{d.avatar || d.codigo?.substring(0, 2)}</div>
-                      <div className="codigo-info"><strong>{d.nombre}</strong><span>{d.codigo}</span></div>
-                    </div>
-                  ))}
-                </div>
+            <div className="codigos-help">
+              <span>CÓDIGOS DISPONIBLES (DEMO)</span>
+              <div className="codigos-grid">
+                {DEMO_DISENADORES.map(d => (
+                  <div key={d.id} className="codigo-card" onClick={() => setCodigoDisenador(d.codigo)}>
+                    <div className="codigo-avatar" style={{ background: d.color }}>{d.avatar}</div>
+                    <div className="codigo-info"><strong>{d.nombre}</strong><span>{d.codigo} · {d.especialidad}</span></div>
+                  </div>
+                ))}
               </div>
-            )}
+            </div>
           </div>
         </div>
       ) : (
@@ -726,21 +606,14 @@ const BuzonGeneral = () => {
           {/* PERFIL */}
           <div className="perfil-empresarial">
             <div className="perfil-container">
-              <div className="avatar-section">
-                <div className="avatar" style={{ background: disenadorActual.color }}>
-                  {disenadorActual.avatar || disenadorActual.codigo?.substring(0, 2)}
-                </div>
-                <div className="status online"><span className="dot"></span><span>Activo</span></div>
+              <div className="avatar" style={{ background: disenadorActual.color }}>
+                {disenadorActual.avatar}
               </div>
               <div className="info-section">
                 <h2>{disenadorActual.nombre}</h2>
                 <div className="badges">
-                  <span className="badge" style={{ background: `${disenadorActual.color}20`, color: disenadorActual.color }}>
-                    🎯 {disenadorActual.especialidad || 'Diseñador'}
-                  </span>
-                  <span className="badge" style={{ background: `${disenadorActual.color}20`, color: disenadorActual.color }}>
-                    🔑 {disenadorActual.codigo}
-                  </span>
+                  <span className="badge" style={{ background: `${disenadorActual.color}20`, color: disenadorActual.color }}>🎯 {disenadorActual.especialidad}</span>
+                  <span className="badge" style={{ background: `${disenadorActual.color}20`, color: disenadorActual.color }}>🔑 {disenadorActual.codigo}</span>
                 </div>
               </div>
               <button className="logout-btn" onClick={cerrarSesion}>🚪 Cerrar Sesión</button>
@@ -754,15 +627,15 @@ const BuzonGeneral = () => {
               </div>
             )}
           </div>
-          
+
           {/* TABS */}
           <div className="tabs-empresarial">
             <div className="tabs-container">
               <button className={`tab ${vistaActiva === 'buzon-publico' ? 'active' : ''}`} onClick={() => setVistaActiva('buzon-publico')}>
-                🌐 Buzón Público {estadisticas.pendientesPublicos > 0 && <span className="badge">{estadisticas.pendientesPublicos}</span>}
+                🌐 Público {estadisticas.pendientesPublicos > 0 && <span className="badge">{estadisticas.pendientesPublicos}</span>}
               </button>
               <button className={`tab ${vistaActiva === 'buzon-privado' ? 'active' : ''}`} onClick={() => setVistaActiva('buzon-privado')}>
-                🔒 Buzón Privado {estadisticas.pendientesPrivados > 0 && <span className="badge warning">{estadisticas.pendientesPrivados}</span>}
+                🔒 Privado {estadisticas.pendientesPrivados > 0 && <span className="badge warning">{estadisticas.pendientesPrivados}</span>}
               </button>
               <button className={`tab ${vistaActiva === 'mis-lotes' ? 'active' : ''}`} onClick={() => setVistaActiva('mis-lotes')}>
                 ⚡ Mis Lotes {estadisticas.totalTomados > 0 && <span className="badge warning">{estadisticas.totalTomados}</span>}
@@ -777,72 +650,74 @@ const BuzonGeneral = () => {
                 <button className={`view-btn ${vista === 'grid' ? 'active' : ''}`} onClick={() => setVista('grid')}>📱</button>
                 <button className={`view-btn ${vista === 'lista' ? 'active' : ''}`} onClick={() => setVista('lista')}>📋</button>
               </div>
-              <button className="stats-btn" onClick={() => setMostrarEstadisticas(!mostrarEstadisticas)}>📊</button>
-              <button className="filter-btn" onClick={() => setMostrarFiltros(!mostrarFiltros)}>🔍</button>
+              <button className="action-btn" onClick={() => setMostrarEstadisticas(!mostrarEstadisticas)}>📊</button>
             </div>
           </div>
-          
+
           {/* FILTROS */}
-          {mostrarFiltros && (
-            <div className="filtros-empresarial">
-              <div className="search-box">
-                <span>🔍</span>
-                <input type="text" placeholder="Buscar..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
-              </div>
-              <div className="filters">
-                <select value={filtroPrioridad} onChange={(e) => setFiltroPrioridad(e.target.value)}>
-                  <option value="todas">Todas</option>
-                  <option value="alta">🔴 Alta</option>
-                  <option value="media">🟡 Media</option>
-                  <option value="baja">🟢 Baja</option>
-                </select>
-                <input type="text" placeholder="Cliente" value={filtrosAvanzados.cliente} onChange={(e) => setFiltrosAvanzados({...filtrosAvanzados, cliente: e.target.value})} />
-                <input type="text" placeholder="Producto" value={filtrosAvanzados.producto} onChange={(e) => setFiltrosAvanzados({...filtrosAvanzados, producto: e.target.value})} />
-              </div>
+          <div className="filtros-empresarial">
+            <div className="search-box">
+              <span>🔍</span>
+              <input type="text" placeholder="Buscar lote, producto, cliente..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
             </div>
-          )}
-          
+            <div className="filters">
+              <select value={filtroPrioridad} onChange={(e) => setFiltroPrioridad(e.target.value)}>
+                <option value="todas">Todas las prioridades</option>
+                <option value="alta">🔴 Alta</option>
+                <option value="media">🟡 Media</option>
+                <option value="baja">🟢 Baja</option>
+              </select>
+            </div>
+          </div>
+
           {/* CONTENIDO */}
           <div className="contenido-empresarial">
             {loading ? (
-              <div className="loading-container"><div className="loading-spinner"></div><p>Cargando lotes...</p></div>
+              <div style={{ textAlign: 'center', padding: '60px' }}>
+                <div className="loading-spinner"></div>
+                <p style={{ color: '#94a3b8', marginTop: '16px' }}>Cargando lotes...</p>
+              </div>
             ) : lotesFiltrados.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-icon">📭</div>
+              <div style={{ textAlign: 'center', padding: '60px' }}>
+                <div style={{ fontSize: '56px', marginBottom: '16px' }}>📭</div>
                 <h3>No hay lotes</h3>
-                <p>{vistaActiva === 'buzon-publico' ? 'No hay lotes públicos' : vistaActiva === 'buzon-privado' ? 'No tienes lotes privados' : vistaActiva === 'mis-lotes' ? 'No tienes lotes en proceso' : 'No hay historial'}</p>
+                <p style={{ color: '#94a3b8', marginTop: '8px' }}>
+                  {vistaActiva === 'buzon-publico' ? 'No hay lotes en el buzón público' :
+                   vistaActiva === 'buzon-privado' ? 'No tienes lotes privados asignados' :
+                   vistaActiva === 'mis-lotes' ? 'No tienes lotes en proceso' :
+                   'No hay historial de lotes completados'}
+                </p>
               </div>
             ) : vista === 'grid' ? (
               <div className="grid-container">
-                {lotesFiltrados.map((lote, index) => (
-                  <div key={lote.id} className={`lote-card ${lote.prioridad === 'alta' ? 'alta' : ''}`} style={{ animationDelay: `${index * 0.05}s` }}>
+                {lotesFiltrados.map(lote => (
+                  <div key={lote.id} className={`lote-card ${lote.prioridad === 'alta' ? 'alta' : ''}`}>
                     <div className="card-header">
                       <div className="lote-codigo">{lote.codigo}</div>
                       {lote.prioridad === 'alta' && <div className="priority-badge alta">🔴 Alta</div>}
-                      {vistaActiva === 'mis-lotes' && <div className="status-badge proceso">⚡ En proceso</div>}
-                      {vistaActiva === 'historial' && <div className="status-badge completado">✅ Completado</div>}
                     </div>
                     <div className="card-body">
-                      <h4>{lote.producto || 'Producto'}</h4>
+                      <h4>{lote.producto || 'Producto sin nombre'}</h4>
                       <div className="details">
                         <div>👤 Cliente: {lote.cliente || '-'}</div>
-                        <div>📅 Fecha: {lote.fechaInicio?.split('T')[0] || '-'}</div>
-                        <div>📦 Cantidad: {lote.cantidad || 0} uds</div>
+                        <div>📦 Cantidad: {(lote.cantidad || 0).toLocaleString()} uds</div>
                         {vistaActiva === 'mis-lotes' && lote.fechaAsignacion && (
-                          <div>⏱️ {Math.floor((Date.now() - new Date(lote.fechaAsignacion).getTime()) / 60000)} min</div>
+                          <div>⏱️ Tiempo: {Math.floor((Date.now() - new Date(lote.fechaAsignacion).getTime()) / 60000)} min</div>
                         )}
-                        {vistaActiva === 'historial' && lote.tiempoReal && <div>⏱️ {lote.tiempoReal} min</div>}
+                        {vistaActiva === 'historial' && lote.tiempoReal && (
+                          <div>⏱️ Completado en: {lote.tiempoReal} min</div>
+                        )}
                       </div>
                     </div>
                     <div className="card-footer">
                       {(vistaActiva === 'buzon-publico' || vistaActiva === 'buzon-privado') && (
-                        <button className="btn-tomar" onClick={() => tomarLote(lote, vistaActiva === 'buzon-publico' ? 'publico' : 'privado', vistaActiva === 'buzon-publico' ? 'publico' : 'privado')} disabled={loading}>
+                        <button className="btn-tomar" onClick={() => tomarLote(lote, vistaActiva === 'buzon-publico' ? 'publico' : 'privado')}>
                           📌 Tomar Lote →
                         </button>
                       )}
                       {vistaActiva === 'mis-lotes' && (
-                        <button className="btn-finalizar" onClick={() => finalizarLote(lote)} disabled={loading}>
-                          ✅ Finalizar →
+                        <button className="btn-finalizar" onClick={() => finalizarLote(lote)}>
+                          ✅ Finalizar Diseño →
                         </button>
                       )}
                     </div>
@@ -851,24 +726,30 @@ const BuzonGeneral = () => {
               </div>
             ) : (
               <div className="table-container">
-                <table className="data-table">
-                  <thead><tr><th>Código</th><th>Producto</th><th>Cliente</th><th>Cantidad</th><th>Prioridad</th><th>Estado</th><th>Tiempo</th><th>Acciones</th></tr></thead>
+                <table>
+                  <thead>
+                    <tr><th>Código</th><th>Producto</th><th>Cliente</th><th>Cantidad</th><th>Prioridad</th><th>Estado</th><th>Tiempo</th><th>Acción</th></tr>
+                  </thead>
                   <tbody>
                     {lotesFiltrados.map(lote => (
                       <tr key={lote.id}>
                         <td className="code">{lote.codigo}</td>
                         <td>{lote.producto || '-'}</td>
                         <td>{lote.cliente || '-'}</td>
-                        <td>{lote.cantidad || 0}</td>
-                        <td>{lote.prioridad === 'alta' ? '🔴' : lote.prioridad === 'media' ? '🟡' : '🟢'}</td>
-                        <td>{vistaActiva === 'mis-lotes' ? '⚡ En proceso' : vistaActiva === 'historial' ? '✅ Completado' : '📋 Pendiente'}</td>
-                        <td>{vistaActiva === 'mis-lotes' && lote.fechaAsignacion ? `${Math.floor((Date.now() - new Date(lote.fechaAsignacion).getTime()) / 60000)} min` : vistaActiva === 'historial' ? `${lote.tiempoReal || 0} min` : '-'}</td>
+                        <td>{(lote.cantidad || 0).toLocaleString()}</td>
+                        <td>{lote.prioridad === 'alta' ? '🔴 Alta' : lote.prioridad === 'media' ? '🟡 Media' : '🟢 Baja'}</td>
+                        <td>{vistaActiva === 'historial' ? '✅ Completado' : '📋 Pendiente'}</td>
+                        <td>
+                          {vistaActiva === 'mis-lotes' && lote.fechaAsignacion 
+                            ? `${Math.floor((Date.now() - new Date(lote.fechaAsignacion).getTime()) / 60000)} min`
+                            : vistaActiva === 'historial' ? `${lote.tiempoReal || 0} min` : '-'}
+                        </td>
                         <td>
                           {(vistaActiva === 'buzon-publico' || vistaActiva === 'buzon-privado') && (
-                            <button className="action-btn tomar" onClick={() => tomarLote(lote, vistaActiva === 'buzon-publico' ? 'publico' : 'privado', vistaActiva === 'buzon-publico' ? 'publico' : 'privado')}>📌</button>
+                            <button className="action-btn-tabla tomar" onClick={() => tomarLote(lote, vistaActiva === 'buzon-publico' ? 'publico' : 'privado')}>📌</button>
                           )}
                           {vistaActiva === 'mis-lotes' && (
-                            <button className="action-btn finalizar" onClick={() => finalizarLote(lote)}>✅</button>
+                            <button className="action-btn-tabla finalizar" onClick={() => finalizarLote(lote)}>✅</button>
                           )}
                         </td>
                       </tr>
@@ -880,7 +761,7 @@ const BuzonGeneral = () => {
           </div>
         </>
       )}
-      
+
       {/* MODAL VALIDAR */}
       {showModalValidar && loteParaTomar && (
         <div className="modal-overlay" onClick={() => setShowModalValidar(false)}>
@@ -892,7 +773,15 @@ const BuzonGeneral = () => {
             <div className="modal-lote"><span>Lote:</span><strong>{loteParaTomar.codigo}</strong></div>
             <div className="input-validacion">
               <span className="input-icon">🔑</span>
-              <input type="text" className="validacion-input" value={codigoValidacion} onChange={(e) => setCodigoValidacion(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && validarYTomalLote()} placeholder="Tu código" autoFocus />
+              <input
+                type="text"
+                className="validacion-input"
+                value={codigoValidacion}
+                onChange={(e) => setCodigoValidacion(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === 'Enter' && validarYTomalLote()}
+                placeholder="Tu código"
+                autoFocus
+              />
             </div>
             <div className="modal-help">💡 Tu código: <strong>{disenadorActual?.codigo}</strong></div>
             <div className="modal-actions">
@@ -902,7 +791,7 @@ const BuzonGeneral = () => {
           </div>
         </div>
       )}
-      
+
       {/* MODAL FINALIZAR */}
       {showModalFinalizar && loteParaFinalizar && (
         <div className="modal-overlay" onClick={() => setShowModalFinalizar(false)}>
@@ -912,11 +801,14 @@ const BuzonGeneral = () => {
             <h2>Finalizar Lote</h2>
             <p>¿Completaste el diseño?</p>
             <div className="modal-lote"><span>Lote:</span><strong>{loteParaFinalizar.codigo}</strong></div>
-            <div className="modal-tiempo"><span>Tiempo:</span><strong>{Math.floor((Date.now() - new Date(loteParaFinalizar.fechaAsignacion).getTime()) / 60000)} min</strong></div>
+            <div className="modal-tiempo">
+              <span>Tiempo transcurrido:</span>
+              <strong>{Math.floor((Date.now() - new Date(loteParaFinalizar.fechaAsignacion).getTime()) / 60000)} min</strong>
+            </div>
             <div className="modal-destino"><span>Destino:</span><strong>✅ Calidad</strong></div>
             <div className="modal-actions">
               <button className="btn-cancelar" onClick={() => setShowModalFinalizar(false)}>Cancelar</button>
-              <button className="btn-confirmar success" onClick={confirmarFinalizarLote}>Finalizar</button>
+              <button className="btn-confirmar success" onClick={confirmarFinalizarLote}>✅ Finalizar</button>
             </div>
           </div>
         </div>

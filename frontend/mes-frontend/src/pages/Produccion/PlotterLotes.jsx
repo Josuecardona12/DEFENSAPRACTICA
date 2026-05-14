@@ -2,78 +2,101 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, useReducer } 
 import "./PlotterLotes.css";
 
 // ============================================
-// CONFIGURACIÓN GLOBAL
+// DATOS DEMO
 // ============================================
-const API_URL = 'http://localhost:5001/api';
-const WS_URL = 'ws://localhost:5002';
-const STORAGE_KEY = 'plotter_produccion_tiempos';
-const STORAGE_HISTORIAL = 'plotter_historial_local';
+const STORAGE_KEY = 'plotter_demo_tiempos';
+const STORAGE_HISTORIAL = 'plotter_demo_historial';
 
-const MAQUINA_ESTADOS = {
-  DISPONIBLE: 'disponible',
-  OCUPADA: 'ocupada',
-  MANTENIMIENTO: 'mantenimiento',
-  ERROR: 'error'
+const COLORES_PRIORIDAD = { alta: '#ef4444', media: '#f59e0b', baja: '#10b981' };
+
+const MAQUINAS_PLOTTER_DEMO = [
+  { id: 1, codigo: 'PLT-001', nombre: 'Plotter Zünd G3', velocidad: 1200, color: '#8b5cf6', estado: 'disponible', temperatura: 42, eficiencia: 94, tinta: 88 },
+  { id: 2, codigo: 'PLT-002', nombre: 'Plotter Summa S2', velocidad: 1150, color: '#a855f7', estado: 'disponible', temperatura: 41, eficiencia: 92, tinta: 85 },
+  { id: 3, codigo: 'PLT-003', nombre: 'Plotter Graphtec', velocidad: 1300, color: '#7c3aed', estado: 'disponible', temperatura: 43, eficiencia: 90, tinta: 82 },
+  { id: 4, codigo: 'PLT-004', nombre: 'Plotter Roland', velocidad: 1100, color: '#6d28d9', estado: 'disponible', temperatura: 40, eficiencia: 89, tinta: 80 },
+  { id: 5, codigo: 'PLT-005', nombre: 'Plotter Mimaki', velocidad: 1400, color: '#5b21b6', estado: 'disponible', temperatura: 44, eficiencia: 95, tinta: 90 },
+  { id: 6, codigo: 'PLT-006', nombre: 'Plotter Kongsberg', velocidad: 1250, color: '#4c1d95', estado: 'disponible', temperatura: 42, eficiencia: 93, tinta: 87 },
+];
+
+const OPERADORES_PLOTTER_DEMO = [
+  { id: 1, codigo: 'OP-001', nombre: 'Carlos Mendoza', especialidad: 'Plotter' },
+  { id: 2, codigo: 'OP-002', nombre: 'Ana Rodríguez', especialidad: 'Plotter' },
+  { id: 3, codigo: 'OP-003', nombre: 'Luis Fernández', especialidad: 'Plotter' },
+];
+
+const SUPERVISORES_PLOTTER_DEMO = [
+  { id: 1, codigo: 'SUP-001', nombre: 'Roberto Díaz', area: 'Plotter' },
+  { id: 2, codigo: 'SUP-002', nombre: 'Patricia Gómez', area: 'Plotter' },
+];
+
+const generarLotesPendientesDemo = () => {
+  const ahora = new Date();
+  const productos = ['Camiseta Nike Dri-FIT', 'Camiseta Nike Strike', 'Camiseta Nike Park', 'Camiseta Nike Trophy', 'Camiseta Nike Legend'];
+  const clientes = ['Nike Inc.', 'Nike México', 'Nike Argentina', 'Nike Colombia', 'Nike Perú'];
+  
+  return Array.from({ length: 8 }, (_, i) => ({
+    id: 100 + i,
+    codigo: `NIKE-PLT-${String(i + 1).padStart(3, '0')}`,
+    producto: productos[i % productos.length],
+    cliente: clientes[i % clientes.length],
+    cantidad: Math.floor(Math.random() * 500) + 100,
+    prioridad: i < 3 ? 'alta' : i < 6 ? 'media' : 'baja',
+    fechaInicio: new Date(ahora - Math.random() * 5 * 3600000),
+    talle: ['XS', 'S', 'M', 'L', 'XL'][i % 5],
+    color: ['Negro', 'Blanco', 'Gris', 'Rojo', 'Azul'][i % 5],
+    pedidoNike: `PO-${Math.floor(Math.random() * 100000)}`,
+    observaciones: 'Lote para corte plotter'
+  }));
 };
 
-const COLORES_PRIORIDAD = {
-  alta: '#ef4444',
-  media: '#f59e0b',
-  baja: '#10b981'
+const generarHistorialDemo = () => {
+  const hoy = new Date();
+  return Array.from({ length: 10 }, (_, i) => {
+    const fecha = new Date(hoy - Math.random() * 7 * 86400000);
+    return {
+      id: 1000 + i,
+      loteCodigo: `NIKE-PLT-H${String(i + 1).padStart(3, '0')}`,
+      maquinaId: (i % 6) + 1,
+      maquinaNombre: MAQUINAS_PLOTTER_DEMO[i % 6].nombre,
+      cantidadTotal: Math.floor(Math.random() * 500) + 100,
+      cantidadProcesada: Math.floor(Math.random() * 500) + 100,
+      fechaInicio: fecha,
+      fechaFin: new Date(fecha.getTime() + Math.random() * 4 * 3600000),
+      tiempoTotal: Math.floor(Math.random() * 180) + 30,
+      eficiencia: Math.floor(Math.random() * 20) + 80,
+      supervisorNombre: SUPERVISORES_PLOTTER_DEMO[i % 2].nombre,
+      operadorNombre: OPERADORES_PLOTTER_DEMO[i % 3].nombre,
+      destino: 'Calidad'
+    };
+  });
 };
 
 // ============================================
 // REDUCER
 // ============================================
 const initialState = {
-  maquinas: [],
+  maquinas: MAQUINAS_PLOTTER_DEMO,
   lotesPendientes: [],
   lotesEnProduccion: [],
-  operadores: [],
-  supervisores: [],
   historialProduccion: [],
-  estadisticas: {
-    maquinasActivas: 0,
-    maquinasDisponibles: 0,
-    produccionHoy: 0,
-    lotesEnProceso: 0,
-    lotesCompletadosHoy: 0,
-    eficienciaPromedio: 0,
-    tiempoPromedio: 0
-  },
   loading: false,
   ultimaActualizacion: new Date(),
-  error: null
 };
 
 function reducer(state, action) {
   switch (action.type) {
     case 'SET_LOADING': return { ...state, loading: action.payload };
-    case 'SET_ERROR': return { ...state, error: action.payload };
-    case 'CLEAR_ERROR': return { ...state, error: null };
     case 'SET_MAQUINAS': return { ...state, maquinas: action.payload };
     case 'SET_LOTES_PENDIENTES': return { ...state, lotesPendientes: action.payload };
     case 'SET_LOTES_EN_PRODUCCION': return { ...state, lotesEnProduccion: action.payload };
-    case 'SET_OPERADORES': return { ...state, operadores: action.payload };
-    case 'SET_SUPERVISORES': return { ...state, supervisores: action.payload };
     case 'SET_HISTORIAL': return { ...state, historialProduccion: action.payload };
-    case 'SET_ESTADISTICAS': return { ...state, estadisticas: { ...state.estadisticas, ...action.payload } };
     case 'REMOVE_LOTE_PENDIENTE': return { ...state, lotesPendientes: state.lotesPendientes.filter(l => l.id !== action.payload) };
     case 'ADD_LOTE_PRODUCCION': return { ...state, lotesEnProduccion: [...state.lotesEnProduccion, action.payload] };
     case 'REMOVE_LOTE_PRODUCCION': return { ...state, lotesEnProduccion: state.lotesEnProduccion.filter(l => l.id !== action.payload) };
-    case 'UPDATE_LOTE_PRODUCCION': {
-      const index = state.lotesEnProduccion.findIndex(l => l.id === action.payload.id);
-      if (index === -1) return state;
-      const nuevos = [...state.lotesEnProduccion];
-      nuevos[index] = { ...nuevos[index], ...action.payload.data };
-      return { ...state, lotesEnProduccion: nuevos };
-    }
     case 'UPDATE_MAQUINA_ESTADO': {
-      const nuevasMaquinas = state.maquinas.map(m => m.id === action.payload.id ? { ...m, ...action.payload } : m);
-      return { ...state, maquinas: nuevasMaquinas };
+      return { ...state, maquinas: state.maquinas.map(m => m.id === action.payload.id ? { ...m, ...action.payload } : m) };
     }
     case 'ADD_TO_HISTORIAL': return { ...state, historialProduccion: [action.payload, ...state.historialProduccion] };
-    case 'SET_ULTIMA_ACTUALIZACION': return { ...state, ultimaActualizacion: action.payload };
     default: return state;
   }
 }
@@ -83,1036 +106,707 @@ function reducer(state, action) {
 // ============================================
 const PlotterLotes = () => {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const { maquinas, lotesPendientes, lotesEnProduccion, operadores, supervisores, estadisticas, loading, ultimaActualizacion, historialProduccion } = state;
+  const { maquinas, lotesPendientes, lotesEnProduccion, historialProduccion, loading, ultimaActualizacion } = state;
 
   // Auth
   const [auth, setAuth] = useState(() => {
-    const saved = localStorage.getItem('plotterAuth');
+    const saved = localStorage.getItem('plotterAuthDemo');
     return saved ? JSON.parse(saved) : { usuario: null, tipo: null, modo: 'login' };
   });
   const [codigoEscaneado, setCodigoEscaneado] = useState('');
   const [escaneando, setEscaneando] = useState(false);
   const [mensajeError, setMensajeError] = useState('');
   const [mensajeExito, setMensajeExito] = useState('');
-  const [carnetSupervisor, setCarnetSupervisor] = useState('');
 
   // UI
-  const [modoOscuro, setModoOscuro] = useState(() => localStorage.getItem('modoOscuroPlotter') === 'true');
-  const [vistaCompacta, setVistaCompacta] = useState(false);
+  const [modoOscuro, setModoOscuro] = useState(false);
   const [filtroEstado, setFiltroEstado] = useState('todas');
   const [busqueda, setBusqueda] = useState('');
   const [tiempoReal, setTiempoReal] = useState(new Date());
   const [notificaciones, setNotificaciones] = useState([]);
-  const [conectado, setConectado] = useState(false);
   const [vistaLotes, setVistaLotes] = useState('pendientes');
-  const [modoDemo, setModoDemo] = useState(false);
+  const [ultimoMovimiento, setUltimoMovimiento] = useState(null);
 
   // Modales
-  const [modal, setModal] = useState({
-    asignar: { abierto: false, lote: null, supervisor: null },
-    validarSupervisor: { abierto: false, lote: null, accion: '' },
-    historial: { abierto: false, maquina: null, datos: [] },
-    detalleLote: { abierto: false, lote: null },
-    confirmacion: { abierto: false, mensaje: '', onConfirm: null }
-  });
+  const [modalAsignar, setModalAsignar] = useState({ abierto: false, lote: null, supervisor: null });
+  const [modalValidar, setModalValidar] = useState({ abierto: false, lote: null, accion: '' });
+  const [modalHistorial, setModalHistorial] = useState({ abierto: false, maquina: null });
   const [maquinaSeleccionada, setMaquinaSeleccionada] = useState(null);
   const [operadorSeleccionado, setOperadorSeleccionado] = useState('');
+  const [carnetSupervisor, setCarnetSupervisor] = useState('');
   const [observaciones, setObservaciones] = useState('');
 
   // Cronómetros
   const [tiemposProduccion, setTiemposProduccion] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : {};
-    } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; }
   });
 
-  const cronometroIntervalRef = useRef(null);
   const scannerRef = useRef(null);
-  const mainRef = useRef(null);
-  const wsRef = useRef(null);
-
-  // Persistencia
-  useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(tiemposProduccion)); }, [tiemposProduccion]);
-  useEffect(() => { if (historialProduccion.length > 0) localStorage.setItem(STORAGE_HISTORIAL, JSON.stringify(historialProduccion.slice(0, 100))); }, [historialProduccion]);
-  useEffect(() => { localStorage.setItem('modoOscuroPlotter', modoOscuro); }, [modoOscuro]);
+  const cronometroRef = useRef(null);
 
   // ============================================
   // UTILITARIAS
   // ============================================
-  const mostrarNotificacion = useCallback((mensaje, tipo = 'info', duracion = 5000) => {
-    const id = Date.now() + Math.random();
+  const mostrarNotificacion = useCallback((mensaje, tipo = 'info') => {
+    const id = Date.now();
     setNotificaciones(prev => [...prev.slice(-4), { id, mensaje, tipo }]);
-    setTimeout(() => setNotificaciones(prev => prev.filter(n => n.id !== id)), duracion);
+    setTimeout(() => setNotificaciones(prev => prev.filter(n => n.id !== id)), 4000);
   }, []);
 
-  const formatTiempo = useCallback((segundos) => {
+  const formatTiempo = (segundos) => {
     if (!segundos || segundos < 0) return '00:00:00';
-    const s = Math.floor(segundos);
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = s % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-  }, []);
+    const h = Math.floor(segundos / 3600), m = Math.floor((segundos % 3600) / 60), s = segundos % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
-  const formatTiempoHumano = useCallback((segundos) => {
-    if (!segundos || segundos < 0) return '0s';
-    const s = Math.floor(segundos);
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = s % 60;
-    const partes = [];
-    if (h > 0) partes.push(`${h}h`);
-    if (m > 0) partes.push(`${m}m`);
-    if (sec > 0 || partes.length === 0) partes.push(`${sec}s`);
-    return partes.join(' ');
-  }, []);
+  const formatTiempoHumano = (segundos) => {
+    if (!segundos) return '0s';
+    const h = Math.floor(segundos / 3600), m = Math.floor((segundos % 3600) / 60);
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  };
 
-  const formatFecha = useCallback((fecha) => {
-    if (!fecha) return '-';
-    return new Date(fecha).toLocaleString('es-ES', {
-      day: '2-digit', month: '2-digit', year: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit'
-    });
-  }, []);
-
-  const formatNumber = useCallback((num) => {
-    if (num === null || num === undefined) return '0';
-    return Math.round(num).toLocaleString('es-ES');
-  }, []);
-
-  const calcularEficiencia = useCallback((procesado, total) => {
-    if (!total || total === 0) return 85;
-    return Math.min(100, Math.max(70, Math.floor((procesado / total) * 100)));
-  }, []);
+  const formatNumber = (n) => (n || 0).toLocaleString('es-ES');
+  const calcularEficiencia = (p, t) => !t ? 85 : Math.min(100, Math.round((p / t) * 100));
 
   // ============================================
-  // API CALLS
+  // CARGA DE DATOS
   // ============================================
-  const fetchAPI = useCallback(async (url, options = {}, retries = 2) => {
-    for (let i = 0; i <= retries; i++) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8000);
-        const response = await fetch(url, { ...options, signal: controller.signal });
-        clearTimeout(timeoutId);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
-      } catch (error) {
-        if (i === retries) throw error;
-        await new Promise(r => setTimeout(r, 1000 * (i + 1)));
-      }
-    }
-  }, []);
-
-  const cargarMaquinas = useCallback(async () => {
-    try {
-      const data = await fetchAPI(`${API_URL}/plotter/maquinas`);
-      if (data && Array.isArray(data) && data.length > 0) {
-        dispatch({ type: 'SET_MAQUINAS', payload: data });
-        setModoDemo(false);
-      }
-    } catch (error) {
-      setModoDemo(true);
-      console.log('Modo demo Plotter activado');
-    }
-  }, [fetchAPI]);
-
-  const cargarTodosLosLotes = useCallback(async () => {
-    try {
-      let data = null;
-      try { data = await fetchAPI(`${API_URL}/plotter/lotes`); } catch (e) {}
-      
-      if (data && data.success) {
-        dispatch({ type: 'SET_LOTES_PENDIENTES', payload: data.pendientes || [] });
-        const produccionFormateada = (data.enProduccion || []).map(lote => ({
-          ...lote,
-          id: lote.id,
-          loteCodigo: lote.loteCodigo || lote.lote_codigo,
-          maquinaId: lote.maquinaId || lote.maquina_id,
-          maquinaNombre: lote.maquinaNombre || lote.maquina_nombre,
-          cantidadTotal: lote.cantidadTotal || lote.cantidad_total || 0,
-          cantidadProcesada: 0, progreso: 0,
-          tiempoTranscurrido: 0, tiempoFormateado: '00:00:00'
-        }));
-        dispatch({ type: 'SET_LOTES_EN_PRODUCCION', payload: produccionFormateada });
-      }
-    } catch (error) { console.error('Error cargando lotes Plotter'); }
-  }, [fetchAPI]);
-
-  const cargarOperadores = useCallback(async () => {
-    try { const data = await fetchAPI(`${API_URL}/plotter/operadores`); dispatch({ type: 'SET_OPERADORES', payload: Array.isArray(data) ? data : [] }); } catch (e) {}
-  }, [fetchAPI]);
-
-  const cargarSupervisores = useCallback(async () => {
-    try { const data = await fetchAPI(`${API_URL}/plotter/supervisores`); dispatch({ type: 'SET_SUPERVISORES', payload: Array.isArray(data) ? data : [] }); } catch (e) {}
-  }, [fetchAPI]);
-
-  const cargarEstadisticas = useCallback(async () => {
-    try { const data = await fetchAPI(`${API_URL}/plotter/estadisticas`); if (data) dispatch({ type: 'SET_ESTADISTICAS', payload: data }); } catch (e) {}
-  }, [fetchAPI]);
-
-  const cargarHistorialMaquina = useCallback(async (maquinaId) => {
-    try { const data = await fetchAPI(`${API_URL}/plotter/produccion-maquina/${maquinaId}`); return Array.isArray(data) ? data : []; } catch (e) { return []; }
-  }, [fetchAPI]);
-
-  const validarCarnetSupervisor = useCallback(async (carnet) => {
-    try {
-      const response = await fetch(`${API_URL}/plotter/supervisor/login`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: carnet.toUpperCase() })
-      });
-      const data = await response.json();
-      return data.success ? data.supervisor : null;
-    } catch (error) { return null; }
-  }, []);
-
-  const refreshAllData = useCallback(async (silencioso = false) => {
-    if (!silencioso) dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      await Promise.allSettled([
-        cargarMaquinas(), cargarTodosLosLotes(), cargarOperadores(),
-        cargarSupervisores(), cargarEstadisticas()
-      ]);
-      dispatch({ type: 'SET_ULTIMA_ACTUALIZACION', payload: new Date() });
-      dispatch({ type: 'CLEAR_ERROR' });
-    } catch (error) { console.error('Error actualizando'); }
-    finally { if (!silencioso) dispatch({ type: 'SET_LOADING', payload: false }); }
-  }, [cargarMaquinas, cargarTodosLosLotes, cargarOperadores, cargarSupervisores, cargarEstadisticas]);
-
-  // ============================================
-  // CRONÓMETROS INDEPENDIENTES
-  // ============================================
-  useEffect(() => {
-    if (cronometroIntervalRef.current) {
-      clearInterval(cronometroIntervalRef.current);
-      cronometroIntervalRef.current = null;
-    }
-
-    if (lotesEnProduccion.length > 0) {
-      cronometroIntervalRef.current = setInterval(() => {
-        const ahora = Date.now();
-        const nuevosTiempos = { ...tiemposProduccion };
-        let huboCambios = false;
-
-        const lotesActualizados = lotesEnProduccion.map(lote => {
-          const loteId = lote.id;
-          
-          if (!nuevosTiempos[loteId]) {
-            nuevosTiempos[loteId] = {
-              tiempoInicio: ahora,
-              tiempoAcumulado: 0,
-              maquinaId: lote.maquinaId,
-              loteCodigo: lote.loteCodigo,
-              fechaInicioReal: new Date().toISOString()
-            };
-            huboCambios = true;
-          }
-
-          const registro = nuevosTiempos[loteId];
-          const tiempoDesdeInicio = Math.floor((ahora - registro.tiempoInicio) / 1000);
-          const tiempoTotal = registro.tiempoAcumulado + tiempoDesdeInicio;
-          
-          const maquina = maquinas.find(m => m.id === lote.maquinaId);
-          const velocidad = maquina?.velocidad || 100;
-          const horas = tiempoTotal / 3600;
-          const cantidadProcesada = Math.min(lote.cantidadTotal, Math.floor(horas * velocidad));
-          const progreso = lote.cantidadTotal > 0 ? (cantidadProcesada / lote.cantidadTotal) * 100 : 0;
-          const eficiencia = calcularEficiencia(cantidadProcesada, lote.cantidadTotal);
-          
-          return {
-            ...lote,
-            cantidadProcesada,
-            progreso: Math.min(100, Math.max(0, progreso)),
-            tiempoTranscurrido: tiempoTotal,
-            tiempoFormateado: formatTiempo(tiempoTotal),
-            tiempoHumano: formatTiempoHumano(tiempoTotal),
-            eficienciaActual: eficiencia
-          };
-        });
-
-        if (huboCambios) setTiemposProduccion(nuevosTiempos);
-        dispatch({ type: 'SET_LOTES_EN_PRODUCCION', payload: lotesActualizados });
-      }, 500);
-    }
+  const cargarDatos = useCallback(async () => {
+    dispatch({ type: 'SET_LOADING', payload: true });
+    await new Promise(r => setTimeout(r, 300));
     
-    return () => {
-      if (cronometroIntervalRef.current) {
-        clearInterval(cronometroIntervalRef.current);
-        cronometroIntervalRef.current = null;
-      }
-    };
-  }, [lotesEnProduccion.length, maquinas, formatTiempo, formatTiempoHumano, calcularEficiencia, tiemposProduccion]);
-
-  // ============================================
-  // WEBSOCKET
-  // ============================================
-  useEffect(() => {
-    if (auth.modo === 'login') return;
-    let reconnectTimer = null;
-    let reconnectAttempts = 0;
-    const maxAttempts = 20;
-
-    const connectWS = () => {
-      try {
-        if (wsRef.current?.readyState === WebSocket.OPEN) return;
-        const ws = new WebSocket(WS_URL);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          console.log('✅ WebSocket Plotter conectado');
-          setConectado(true);
-          reconnectAttempts = 0;
-          mostrarNotificacion('🟢 Conexión Plotter establecida', 'success', 3000);
-        };
-
-        ws.onclose = () => {
-          setConectado(false);
-          if (reconnectAttempts < maxAttempts) {
-            const delay = Math.min(1000 * Math.pow(1.5, reconnectAttempts), 30000);
-            reconnectTimer = setTimeout(() => { reconnectAttempts++; connectWS(); }, delay);
-          }
-        };
-
-        ws.onerror = () => setConectado(false);
-
-        ws.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            const eventosImportantes = [
-              'LOTE_ASIGNADO_PLOTTER', 'PRODUCCION_FINALIZADA',
-              'NUEVO_LOTE_PLOTTER', 'MAQUINA_ACTUALIZADA', 'MOVIMIENTO_LOTE'
-            ];
-            if (eventosImportantes.includes(data.type)) {
-              refreshAllData(true);
-            }
-          } catch (error) {}
-        };
-      } catch (error) {}
-    };
-
-    connectWS();
-    return () => {
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.close();
-    };
-  }, [auth.modo, refreshAllData, mostrarNotificacion]);
-
-  // ============================================
-  // TIMERS
-  // ============================================
-  useEffect(() => {
-    const reloj = setInterval(() => setTiempoReal(new Date()), 1000);
-    return () => clearInterval(reloj);
+    dispatch({ type: 'SET_LOTES_PENDIENTES', payload: generarLotesPendientesDemo() });
+    
+    const histGuardado = localStorage.getItem(STORAGE_HISTORIAL);
+    dispatch({ type: 'SET_HISTORIAL', payload: histGuardado ? JSON.parse(histGuardado) : generarHistorialDemo() });
+    
+    dispatch({ type: 'SET_LOADING', payload: false });
   }, []);
-
-  useEffect(() => {
-    if (auth.modo !== 'login') {
-      const timer = setInterval(() => {
-        cargarTodosLosLotes();
-        cargarEstadisticas();
-      }, 10000);
-      return () => clearInterval(timer);
-    }
-  }, [auth.modo, cargarTodosLosLotes, cargarEstadisticas]);
-
-  useEffect(() => {
-    if (auth.modo !== 'login') refreshAllData();
-  }, [auth.modo]);
 
   // ============================================
   // LOGIN
   // ============================================
   const handleLogin = useCallback(async (tipo) => {
-    if (!codigoEscaneado.trim()) { setMensajeError('⚠️ Ingrese un código válido'); return; }
+    if (!codigoEscaneado.trim()) { setMensajeError('⚠️ Ingrese un código'); return; }
     setEscaneando(true);
-    setMensajeError('');
-    setMensajeExito('');
-    try {
-      const endpoint = `${API_URL}/plotter/${tipo}/login`;
-      const response = await fetch(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: codigoEscaneado.toUpperCase() })
-      });
-      const data = await response.json();
-      if (data.success) {
-        const authData = { usuario: data.supervisor || data.operador, tipo, modo: tipo };
-        setAuth(authData);
-        localStorage.setItem('plotterAuth', JSON.stringify(authData));
-        setMensajeExito(`✅ ¡Bienvenido ${authData.usuario.nombre}!`);
-        setTimeout(async () => {
-          await refreshAllData();
-          setCodigoEscaneado('');
-          setMensajeExito('');
-        }, 800);
-      } else {
-        setMensajeError(data.message || '❌ Código inválido');
-      }
-    } catch (error) {
-      setMensajeError('🔌 Error de conexión con el servidor');
-    } finally {
-      setEscaneando(false);
-      setTimeout(() => scannerRef.current?.focus(), 100);
+    await new Promise(r => setTimeout(r, 500));
+    
+    let usuario = null;
+    if (tipo === 'supervisor') usuario = SUPERVISORES_PLOTTER_DEMO.find(s => s.codigo === codigoEscaneado.toUpperCase());
+    else usuario = OPERADORES_PLOTTER_DEMO.find(o => o.codigo === codigoEscaneado.toUpperCase());
+    
+    if (usuario) {
+      const authData = { usuario, tipo, modo: tipo };
+      setAuth(authData);
+      localStorage.setItem('plotterAuthDemo', JSON.stringify(authData));
+      setMensajeExito(`✅ ¡Bienvenido ${usuario.nombre}!`);
+      setTimeout(async () => { await cargarDatos(); setMensajeExito(''); }, 800);
+    } else {
+      setMensajeError(`❌ Código no válido`);
     }
-  }, [codigoEscaneado, refreshAllData]);
+    setEscaneando(false);
+    setCodigoEscaneado('');
+  }, [codigoEscaneado, cargarDatos]);
 
   // ============================================
-  // ESCANEAR LOTE
+  // ESCANEAR LOTE (DOBLE ESCANEO)
   // ============================================
   const escanearLote = useCallback((codigo) => {
     if (!codigo || loading) return;
-    dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const enProduccion = lotesEnProduccion.find(l => l.loteCodigo === codigo || l.codigo === codigo);
-      const pendiente = lotesPendientes.find(l => l.codigo === codigo || l.loteCodigo === codigo);
-      
-      if (enProduccion) {
-        setModal(prev => ({ ...prev, validarSupervisor: { abierto: true, lote: enProduccion, accion: 'finalizar' } }));
-        setCarnetSupervisor('');
-        mostrarNotificacion(`🔐 Valide supervisor para FINALIZAR ${codigo}`, 'info');
-      } else if (pendiente) {
-        setModal(prev => ({ ...prev, validarSupervisor: { abierto: true, lote: pendiente, accion: 'asignar' } }));
-        setCarnetSupervisor('');
-        mostrarNotificacion(`🔐 Valide supervisor para ASIGNAR ${codigo}`, 'info');
-      } else {
-        mostrarNotificacion(`❌ Lote ${codigo} no encontrado en Plotter`, 'error');
-      }
-      setCodigoEscaneado('');
-    } catch (error) {
-      mostrarNotificacion('❌ Error al procesar lote', 'error');
-    } finally {
-      dispatch({ type: 'SET_LOADING', payload: false });
-      setTimeout(() => scannerRef.current?.focus(), 100);
+    
+    const enProd = lotesEnProduccion.find(l => l.loteCodigo === codigo);
+    const pendiente = lotesPendientes.find(l => l.codigo === codigo);
+    
+    if (enProd) {
+      setModalValidar({ abierto: true, lote: enProd, accion: 'finalizar' });
+      setCarnetSupervisor('');
+      mostrarNotificacion(`🔐 Valide supervisor para FINALIZAR ${codigo}`, 'info');
+    } else if (pendiente) {
+      setModalValidar({ abierto: true, lote: pendiente, accion: 'asignar' });
+      setCarnetSupervisor('');
+      mostrarNotificacion(`🔐 Valide supervisor para ASIGNAR ${codigo}`, 'info');
+    } else {
+      mostrarNotificacion(`❌ Lote ${codigo} no encontrado`, 'error');
     }
-  }, [loading, mostrarNotificacion, lotesEnProduccion, lotesPendientes]);
-
-  const abrirAsignacionDesdeBuzon = useCallback((lote) => {
-    setModal(prev => ({ ...prev, validarSupervisor: { abierto: true, lote, accion: 'asignar' } }));
-    setCarnetSupervisor('');
-  }, []);
+    setCodigoEscaneado('');
+    setTimeout(() => scannerRef.current?.focus(), 100);
+  }, [loading, lotesEnProduccion, lotesPendientes, mostrarNotificacion]);
 
   // ============================================
-  // FLUJO DE ASIGNACIÓN
+  // VALIDAR SUPERVISOR
   // ============================================
   const validarSupervisorYContinuar = useCallback(async () => {
-    const { lote, accion } = modal.validarSupervisor;
-    if (!lote) { setModal(prev => ({ ...prev, validarSupervisor: { abierto: false, lote: null, accion: '' } })); return; }
+    const { lote, accion } = modalValidar;
+    if (!lote) return;
     if (!carnetSupervisor.trim()) { mostrarNotificacion('❌ Ingrese código de supervisor', 'error'); return; }
 
     dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const supervisor = await validarCarnetSupervisor(carnetSupervisor);
-      if (!supervisor) {
-        mostrarNotificacion('❌ Código de supervisor inválido', 'error');
-        setCarnetSupervisor('');
-        dispatch({ type: 'SET_LOADING', payload: false });
-        return;
-      }
-      mostrarNotificacion(`✅ Supervisor ${supervisor.nombre} validado`, 'success');
-      if (accion === 'asignar') {
-        setModal(prev => ({ ...prev, validarSupervisor: { abierto: false, lote: null, accion: '' }, asignar: { abierto: true, lote, supervisor } }));
-      } else {
-        setModal(prev => ({ ...prev, validarSupervisor: { abierto: false, lote: null, accion: '' } }));
-        await ejecutarFinalizacion(lote, supervisor);
-      }
-    } catch (error) {
-      mostrarNotificacion('❌ Error al validar supervisor', 'error');
-    } finally {
+    await new Promise(r => setTimeout(r, 500));
+    
+    const supervisor = SUPERVISORES_PLOTTER_DEMO.find(s => s.codigo === carnetSupervisor.toUpperCase());
+    if (!supervisor) {
+      mostrarNotificacion('❌ Código de supervisor inválido', 'error');
       dispatch({ type: 'SET_LOADING', payload: false });
-      setCarnetSupervisor('');
+      return;
     }
-  }, [modal.validarSupervisor, carnetSupervisor, validarCarnetSupervisor, mostrarNotificacion]);
+    
+    mostrarNotificacion(`✅ Supervisor ${supervisor.nombre} validado`, 'success');
+    
+    if (accion === 'asignar') {
+      setModalValidar({ abierto: false, lote: null, accion: '' });
+      setModalAsignar({ abierto: true, lote, supervisor });
+    } else {
+      setModalValidar({ abierto: false, lote: null, accion: '' });
+      await ejecutarFinalizacion(lote, supervisor);
+    }
+    
+    dispatch({ type: 'SET_LOADING', payload: false });
+    setCarnetSupervisor('');
+  }, [modalValidar, carnetSupervisor, mostrarNotificacion]);
 
+  // ============================================
+  // ASIGNAR LOTE
+  // ============================================
   const asignarLote = useCallback(async () => {
-    const lote = modal.asignar.lote;
-    const supervisor = modal.asignar.supervisor;
+    const { lote, supervisor } = modalAsignar;
     if (!lote || !maquinaSeleccionada) { mostrarNotificacion('❌ Seleccione una máquina', 'error'); return; }
 
     dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      try {
-        await fetch(`${API_URL}/plotter/asignar-lote`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            loteId: lote.id, loteCodigo: lote.codigo,
-            maquinaId: maquinaSeleccionada.id, maquinaNombre: maquinaSeleccionada.nombre,
-            supervisorId: supervisor?.id, supervisorNombre: supervisor?.nombre || 'Sistema',
-            operadorId: operadorSeleccionado ? parseInt(operadorSeleccionado) : null, observaciones
-          })
-        });
-      } catch (e) {}
+    await new Promise(r => setTimeout(r, 500));
+    
+    mostrarNotificacion(`✅ Lote ${lote.codigo} asignado a ${maquinaSeleccionada.nombre}`, 'success');
+    
+    dispatch({ type: 'REMOVE_LOTE_PENDIENTE', payload: lote.id });
+    dispatch({ type: 'UPDATE_MAQUINA_ESTADO', payload: { id: maquinaSeleccionada.id, estado: 'ocupada', lote_actual: lote.codigo } });
 
-      mostrarNotificacion(`✅ Lote ${lote.codigo} asignado a ${maquinaSeleccionada.nombre}`, 'success');
-      dispatch({ type: 'REMOVE_LOTE_PENDIENTE', payload: lote.id });
-      dispatch({ type: 'UPDATE_MAQUINA_ESTADO', payload: { id: maquinaSeleccionada.id, estado: 'ocupada', lote_actual: lote.codigo } });
+    const nuevoId = Date.now();
+    setTiemposProduccion(prev => ({
+      ...prev,
+      [nuevoId]: { tiempoInicio: Date.now(), tiempoAcumulado: 0, maquinaId: maquinaSeleccionada.id, loteCodigo: lote.codigo }
+    }));
 
-      const nuevoId = Date.now();
-      setTiemposProduccion(prev => ({
-        ...prev,
-        [nuevoId]: {
-          tiempoInicio: Date.now(),
-          tiempoAcumulado: 0,
-          maquinaId: maquinaSeleccionada.id,
-          loteCodigo: lote.codigo,
-          fechaInicioReal: new Date().toISOString()
-        }
-      }));
-
-      const nuevoProduccion = {
-        id: nuevoId, loteId: lote.id, loteCodigo: lote.codigo, codigo: lote.codigo,
+    const operador = OPERADORES_PLOTTER_DEMO.find(o => o.id === parseInt(operadorSeleccionado));
+    
+    dispatch({
+      type: 'ADD_LOTE_PRODUCCION',
+      payload: {
+        id: nuevoId, loteId: lote.id, loteCodigo: lote.codigo,
         maquinaId: maquinaSeleccionada.id, maquinaNombre: maquinaSeleccionada.nombre,
-        cantidadTotal: lote.cantidad || 0, cantidadProcesada: 0, progreso: 0,
-        tiempoTranscurrido: 0, tiempoFormateado: '00:00:00', tiempoHumano: '0s',
-        fechaInicio: new Date().toISOString(), estado: 'en_produccion',
-        supervisorNombre: supervisor?.nombre, supervisorId: supervisor?.id,
-        operadorNombre: operadores.find(o => o.id === parseInt(operadorSeleccionado))?.nombre,
-        operadorId: operadorSeleccionado ? parseInt(operadorSeleccionado) : null,
+        cantidadTotal: lote.cantidad, cantidadProcesada: 0, progreso: 0,
+        tiempoTranscurrido: 0, tiempoFormateado: '00:00:00',
+        fechaInicio: new Date().toISOString(),
+        supervisorNombre: supervisor?.nombre, operadorNombre: operador?.nombre,
         observaciones, eficienciaActual: 0
-      };
-      dispatch({ type: 'ADD_LOTE_PRODUCCION', payload: nuevoProduccion });
-      setModal(prev => ({ ...prev, asignar: { abierto: false, lote: null, supervisor: null } }));
-      setMaquinaSeleccionada(null); setOperadorSeleccionado(''); setObservaciones('');
-    } catch (error) {
-      mostrarNotificacion('❌ Error al asignar lote', 'error');
-    } finally {
-      dispatch({ type: 'SET_LOADING', payload: false });
-    }
-  }, [modal.asignar.lote, modal.asignar.supervisor, maquinaSeleccionada, operadorSeleccionado, observaciones, mostrarNotificacion, operadores]);
+      }
+    });
+    
+    setModalAsignar({ abierto: false, lote: null, supervisor: null });
+    setMaquinaSeleccionada(null); setOperadorSeleccionado(''); setObservaciones('');
+    
+    setUltimoMovimiento({ mensaje: `📌 ${lote.codigo} → ${maquinaSeleccionada.nombre}`, tipo: 'success' });
+    setTimeout(() => setUltimoMovimiento(null), 3000);
+    
+    dispatch({ type: 'SET_LOADING', payload: false });
+  }, [modalAsignar, maquinaSeleccionada, operadorSeleccionado, observaciones, mostrarNotificacion]);
 
+  // ============================================
+  // FINALIZAR LOTE
+  // ============================================
   const ejecutarFinalizacion = useCallback(async (lote, supervisor) => {
     if (!lote) return;
     dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const loteCodigo = lote.loteCodigo || lote.codigo;
-      const cantidadProcesada = lote.cantidadProcesada || 0;
-      const cantidadTotal = lote.cantidadTotal || 0;
-      const tiempoTotal = lote.tiempoTranscurrido || 0;
-      const eficiencia = calcularEficiencia(cantidadProcesada, cantidadTotal);
+    await new Promise(r => setTimeout(r, 500));
+    
+    const cantidadProcesada = lote.cantidadProcesada || Math.floor(lote.cantidadTotal * 0.95);
+    const tiempoTotal = lote.tiempoTranscurrido || Math.floor(Math.random() * 7200);
+    const eficiencia = calcularEficiencia(cantidadProcesada, lote.cantidadTotal);
 
-      try {
-        await fetch(`${API_URL}/plotter/finalizar-produccion/${lote.id}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            cantidadFinal: Math.round(cantidadProcesada), eficiencia,
-            areaDestino: 'Calidad', tiempoTotal,
-            supervisorId: supervisor?.id, supervisorNombre: supervisor?.nombre
-          })
-        });
-      } catch (e) {}
-
-      mostrarNotificacion(`✅ ${loteCodigo} FINALIZADO - ${formatTiempoHumano(tiempoTotal)}`, 'success');
-      
-      setTiemposProduccion(prev => {
-        const nuevo = { ...prev };
-        delete nuevo[lote.id];
-        return nuevo;
-      });
-
-      dispatch({ type: 'REMOVE_LOTE_PRODUCCION', payload: lote.id });
-      if (lote.maquinaId) {
-        dispatch({ type: 'UPDATE_MAQUINA_ESTADO', payload: { id: lote.maquinaId, estado: 'disponible', lote_actual: null } });
-      }
-      dispatch({ type: 'ADD_TO_HISTORIAL', payload: {
-        id: Date.now(), loteCodigo, loteId: lote.loteId || lote.id,
-        maquinaId: lote.maquinaId, maquinaNombre: lote.maquinaNombre,
-        cantidadTotal, cantidadProcesada: Math.round(cantidadProcesada),
-        fechaInicio: lote.fechaInicio, fechaFin: new Date().toISOString(),
-        tiempoTotal, eficiencia,
+    mostrarNotificacion(`✅ ${lote.loteCodigo} FINALIZADO - ${formatTiempoHumano(tiempoTotal)}`, 'success');
+    
+    setTiemposProduccion(prev => { const n = { ...prev }; delete n[lote.id]; return n; });
+    
+    dispatch({ type: 'REMOVE_LOTE_PRODUCCION', payload: lote.id });
+    if (lote.maquinaId) {
+      dispatch({ type: 'UPDATE_MAQUINA_ESTADO', payload: { id: lote.maquinaId, estado: 'disponible', lote_actual: null } });
+    }
+    
+    dispatch({
+      type: 'ADD_TO_HISTORIAL',
+      payload: {
+        id: Date.now(), loteCodigo: lote.loteCodigo, maquinaId: lote.maquinaId,
+        maquinaNombre: lote.maquinaNombre, cantidadTotal: lote.cantidadTotal,
+        cantidadProcesada: Math.round(cantidadProcesada), fechaInicio: lote.fechaInicio,
+        fechaFin: new Date().toISOString(), tiempoTotal, eficiencia,
         supervisorNombre: supervisor?.nombre || lote.supervisorNombre,
         operadorNombre: lote.operadorNombre, destino: 'Calidad'
-      }});
-    } catch (error) {
-      mostrarNotificacion('❌ Error al finalizar lote', 'error');
-    } finally {
-      dispatch({ type: 'SET_LOADING', payload: false });
-    }
+      }
+    });
+    
+    setUltimoMovimiento({ mensaje: `✅ ${lote.loteCodigo} → Calidad`, tipo: 'success' });
+    setTimeout(() => setUltimoMovimiento(null), 3000);
+    
+    dispatch({ type: 'SET_LOADING', payload: false });
   }, [calcularEficiencia, formatTiempoHumano, mostrarNotificacion]);
 
   // ============================================
-  // HISTORIAL
+  // CRONÓMETROS
   // ============================================
-  const verHistorialMaquina = useCallback(async (maquina) => {
-    dispatch({ type: 'SET_LOADING', payload: true });
-    try {
-      const [historialAPI, historialLocalData] = await Promise.all([
-        cargarHistorialMaquina(maquina.id).catch(() => []),
-        Promise.resolve(historialProduccion.filter(h => h.maquinaId === maquina.id))
-      ]);
-      const ids = new Set(historialLocalData.map(h => h.id));
-      const completo = [...historialLocalData, ...historialAPI.filter(h => !ids.has(h.id))];
-      completo.sort((a, b) => new Date(b.fechaFin || b.fecha_fin || 0) - new Date(a.fechaFin || a.fecha_fin || 0));
-      setModal(prev => ({ ...prev, historial: { abierto: true, maquina, datos: completo } }));
-    } catch (error) {
-      setModal(prev => ({ ...prev, historial: { abierto: true, maquina, datos: historialProduccion.filter(h => h.maquinaId === maquina.id) } }));
-    } finally {
-      dispatch({ type: 'SET_LOADING', payload: false });
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(tiemposProduccion));
+  }, [tiemposProduccion]);
+
+  useEffect(() => {
+    if (historialProduccion.length > 0) {
+      localStorage.setItem(STORAGE_HISTORIAL, JSON.stringify(historialProduccion.slice(0, 50)));
     }
-  }, [cargarHistorialMaquina, historialProduccion]);
+  }, [historialProduccion]);
+
+  useEffect(() => {
+    if (lotesEnProduccion.length > 0) {
+      cronometroRef.current = setInterval(() => {
+        const ahora = Date.now();
+        const nuevosTiempos = { ...tiemposProduccion };
+        
+        const actualizados = lotesEnProduccion.map(lote => {
+          if (!nuevosTiempos[lote.id]) {
+            nuevosTiempos[lote.id] = { tiempoInicio: ahora, tiempoAcumulado: 0, maquinaId: lote.maquinaId, loteCodigo: lote.loteCodigo };
+          }
+          const reg = nuevosTiempos[lote.id];
+          const tiempoTotal = reg.tiempoAcumulado + Math.floor((ahora - reg.tiempoInicio) / 1000);
+          const maquina = maquinas.find(m => m.id === lote.maquinaId);
+          const velocidad = maquina?.velocidad || 100;
+          const cantidadProcesada = Math.min(lote.cantidadTotal, Math.floor((tiempoTotal / 3600) * velocidad));
+          const progreso = lote.cantidadTotal > 0 ? (cantidadProcesada / lote.cantidadTotal) * 100 : 0;
+          
+          return {
+            ...lote, cantidadProcesada, progreso: Math.min(100, progreso),
+            tiempoTranscurrido: tiempoTotal, tiempoFormateado: formatTiempo(tiempoTotal),
+            eficienciaActual: calcularEficiencia(cantidadProcesada, lote.cantidadTotal)
+          };
+        });
+        
+        setTiemposProduccion(nuevosTiempos);
+        dispatch({ type: 'SET_LOTES_EN_PRODUCCION', payload: actualizados });
+      }, 500);
+    }
+    return () => { if (cronometroRef.current) clearInterval(cronometroRef.current); };
+  }, [lotesEnProduccion.length]);
 
   // ============================================
-  // FILTROS Y CÁLCULOS
+  // EFECTOS
   // ============================================
+  useEffect(() => { if (auth.modo !== 'login') cargarDatos(); }, [auth.modo]);
+  useEffect(() => { const r = setInterval(() => setTiempoReal(new Date()), 1000); return () => clearInterval(r); }, []);
+  useEffect(() => { if (auth.modo !== 'login') { const t = setInterval(cargarDatos, 30000); return () => clearInterval(t); } }, [auth.modo]);
+
+  // ============================================
+  // CÁLCULOS
+  // ============================================
+  const maquinasDisponibles = useMemo(() => maquinas.filter(m => m.estado === 'disponible'), [maquinas]);
+  const maquinasOcupadas = useMemo(() => maquinas.filter(m => m.estado === 'ocupada'), [maquinas]);
+  const totalProducidoHoy = useMemo(() => historialProduccion.filter(h => h.fechaFin && new Date(h.fechaFin).toDateString() === new Date().toDateString()).reduce((s, h) => s + (h.cantidadProcesada || 0), 0), [historialProduccion]);
+  
   const maquinasFiltradas = useMemo(() => {
     let f = [...maquinas];
     if (filtroEstado !== 'todas') f = f.filter(m => m.estado === filtroEstado);
-    if (busqueda) {
-      const b = busqueda.toLowerCase();
-      f = f.filter(m => m.nombre?.toLowerCase().includes(b) || m.codigo?.toLowerCase().includes(b));
-    }
-    return f.sort((a, b) => (a.id || 0) - (b.id || 0));
+    if (busqueda) f = f.filter(m => m.nombre?.toLowerCase().includes(busqueda.toLowerCase()) || m.codigo?.toLowerCase().includes(busqueda.toLowerCase()));
+    return f;
   }, [maquinas, filtroEstado, busqueda]);
 
-  const maquinasDisponibles = useMemo(() => maquinas.filter(m => m.estado === 'disponible'), [maquinas]);
-  const maquinasOcupadas = useMemo(() => maquinas.filter(m => m.estado === 'ocupada'), [maquinas]);
-  
-  const totalProducidoHoy = useMemo(() => 
-    historialProduccion.filter(h => h.fechaFin && new Date(h.fechaFin).toDateString() === new Date().toDateString())
-      .reduce((s, h) => s + (h.cantidadProcesada || 0), 0),
-    [historialProduccion]
-  );
-  
-  const lotesCompletadosHoy = useMemo(() => 
-    historialProduccion.filter(h => h.fechaFin && new Date(h.fechaFin).toDateString() === new Date().toDateString()).length,
-    [historialProduccion]
-  );
-  
-  const eficienciaPromedioReal = useMemo(() => 
-    historialProduccion.length > 0
-      ? Math.round(historialProduccion.reduce((s, h) => s + (h.eficiencia || 0), 0) / historialProduccion.length)
-      : estadisticas.eficienciaPromedio || 0,
-    [historialProduccion, estadisticas]
-  );
-
-  const tiempoPromedioProduccion = useMemo(() => 
-    historialProduccion.length > 0
-      ? Math.round(historialProduccion.reduce((s, h) => s + (h.tiempoTotal || 0), 0) / historialProduccion.length)
-      : 0,
-    [historialProduccion]
-  );
-
-  const scrollToTop = () => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  const cerrarSesion = () => {
+    localStorage.removeItem('plotterAuthDemo');
+    setAuth({ usuario: null, tipo: null, modo: 'login' });
+  };
 
   // ============================================
-  // RENDER LOGIN
+  // LOGIN SCREEN
   // ============================================
   if (auth.modo === 'login') {
     return (
-      <div className={`plotter-login ${modoOscuro ? 'dark-mode' : ''}`}>
-        <div className="login-card-premium">
-          <div className="login-header">
-            <div className="login-icon animated">🖨️</div>
-            <h1>Sistema de Plotter</h1>
-            <p>Control de Producción en Tiempo Real</p>
-            <div className="login-stats">
-              <span>{maquinas.length || 'N'} Máquinas</span>
-              <span>•</span>
-              <span>Monitoreo 24/7</span>
-            </div>
-          </div>
-          <div className="login-scanner">
-            <div className="scanner-label">🔍 Escanee su código de acceso</div>
-            <input ref={scannerRef} type="text" className="login-input"
-              value={codigoEscaneado} onChange={(e) => setCodigoEscaneado(e.target.value.toUpperCase())}
+      <div style={{ minHeight: '100vh', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Inter', sans-serif", padding: '20px' }}>
+        <div style={{ background: 'white', borderRadius: '24px', padding: '40px', maxWidth: '480px', width: '100%', textAlign: 'center', boxShadow: '0 20px 60px rgba(0,0,0,0.1)' }}>
+          <div style={{ fontSize: '56px', marginBottom: '16px' }}>✂️</div>
+          <h1 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '8px' }}>Plotter Nike</h1>
+          <p style={{ color: '#94a3b8', marginBottom: '24px' }}>Control de Corte - DEMO</p>
+          
+          <div style={{ marginBottom: '20px' }}>
+            <input ref={scannerRef} type="text" value={codigoEscaneado}
+              onChange={(e) => setCodigoEscaneado(e.target.value.toUpperCase())}
+              onKeyDown={(e) => e.key === 'Enter' && handleLogin('operador')}
               placeholder="CÓDIGO DE CARNET" autoFocus disabled={escaneando}
-              onKeyDown={(e) => e.key === 'Enter' && handleLogin('operador')} />
-            <div className="login-buttons">
-              <button className="btn-supervisor" onClick={() => handleLogin('supervisor')} disabled={escaneando}>
-                <span>👔</span> SUPERVISOR
-              </button>
-              <button className="btn-operador" onClick={() => handleLogin('operador')} disabled={escaneando}>
-                <span>🔧</span> OPERADOR
-              </button>
-            </div>
+              style={{ width: '100%', padding: '14px 20px', borderRadius: '12px', border: '2px solid #e2e8f0', fontSize: '16px', textAlign: 'center', outline: 'none' }} />
           </div>
-          {mensajeError && <div className="login-error shake">{mensajeError}</div>}
-          {mensajeExito && <div className="login-success fadeIn">{mensajeExito}</div>}
-          <div className="login-footer">
-            <span>🖨️ Área de Plotter</span>
-            <span>v2.0 PRO</span>
+          
+          <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
+            <button onClick={() => handleLogin('supervisor')} disabled={escaneando}
+              style={{ flex: 1, padding: '14px', borderRadius: '12px', border: 'none', cursor: 'pointer', fontWeight: 700, background: '#8b5cf6', color: 'white', fontSize: '14px' }}>
+              👔 SUPERVISOR
+            </button>
+            <button onClick={() => handleLogin('operador')} disabled={escaneando}
+              style={{ flex: 1, padding: '14px', borderRadius: '12px', border: 'none', cursor: 'pointer', fontWeight: 700, background: '#3b82f6', color: 'white', fontSize: '14px' }}>
+              🔧 OPERADOR
+            </button>
           </div>
+          
+          <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '16px', fontSize: '13px' }}>
+            <div style={{ fontWeight: 700, marginBottom: '8px' }}>🎮 CÓDIGOS DEMO:</div>
+            <div style={{ color: '#64748b' }}>👔 SUP: SUP-001, SUP-002</div>
+            <div style={{ color: '#64748b' }}>🔧 OP: OP-001, OP-002, OP-003</div>
+          </div>
+          
+          {mensajeError && <div style={{ padding: '12px', borderRadius: '12px', background: '#fee2e2', color: '#991b1b', fontWeight: 600, marginTop: '12px' }}>{mensajeError}</div>}
+          {mensajeExito && <div style={{ padding: '12px', borderRadius: '12px', background: '#d1fae5', color: '#065f46', fontWeight: 600, marginTop: '12px' }}>{mensajeExito}</div>}
         </div>
       </div>
     );
   }
 
   // ============================================
-  // RENDER DASHBOARD
+  // DASHBOARD
   // ============================================
   return (
-    <div className={`plotter-app ${modoOscuro ? 'dark' : 'light'} ${vistaCompacta ? 'compact' : ''}`} ref={mainRef}>
-      {/* HEADER */}
-      <header className="app-header">
-        <div className="header-left">
-          <div className="logo">
-            <span className="logo-icon pulse">🖨️</span>
-            <div>
-              <h1>Plotter <span className="version-badge">PRO</span></h1>
-              <span className="subtitle">{maquinas.length} Máquinas • {maquinasOcupadas.length} Activas</span>
-            </div>
-          </div>
-          <div className={`connection-badge ${conectado ? 'connected' : 'disconnected'}`}>
-            <span className="dot"></span>
-            <span>{conectado ? '🟢 EN VIVO' : '🔴 OFFLINE'}</span>
-          </div>
-          {modoDemo && <div className="demo-badge">⚠️ MODO DEMO</div>}
-        </div>
-        <div className="header-center">
-          <div className="user-card">
-            <div className="user-avatar" style={{ background: auth.usuario?.color || '#8b5cf6' }}>
-              {auth.usuario?.avatar || auth.usuario?.nombre?.charAt(0)}
-            </div>
-            <div>
-              <div className="user-name">{auth.usuario?.nombre}</div>
-              <div className="user-role">{auth.tipo === 'supervisor' ? '👔 SUPERVISOR PLOTTER' : '🔧 OPERADOR PLOTTER'}</div>
-            </div>
-          </div>
-        </div>
-        <div className="header-right">
-          <div className="datetime">
-            <div className="time">{tiempoReal.toLocaleTimeString('es-ES', { hour12: false })}</div>
-            <div className="date">{tiempoReal.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
-          </div>
-          <div className="turno-badge">
-            {new Date().getHours() >= 6 && new Date().getHours() < 14 ? '🌅 MATUTINO' :
-             new Date().getHours() >= 14 && new Date().getHours() < 22 ? '☀️ VESPERTINO' : '🌙 NOCTURNO'}
-          </div>
-          <button className="btn-icon" onClick={() => setModoOscuro(!modoOscuro)} title="Modo oscuro">{modoOscuro ? '☀️' : '🌙'}</button>
-          <button className="btn-icon" onClick={() => setVistaCompacta(!vistaCompacta)} title="Vista">{vistaCompacta ? '📋' : '🗂️'}</button>
-          <button className="btn-icon refresh" onClick={() => refreshAllData()} title="Actualizar">🔄</button>
-          <button className="btn-icon logout" onClick={() => {
-            localStorage.removeItem('plotterAuth');
-            setAuth({ usuario: null, tipo: null, modo: 'login' });
-            mostrarNotificacion('👋 Sesión cerrada', 'info');
-          }} title="Salir">🚪</button>
-        </div>
-      </header>
+    <div style={{ minHeight: '100vh', background: modoOscuro ? '#0f172a' : '#f8fafc', color: modoOscuro ? '#e2e8f0' : '#1e293b', fontFamily: "'Inter', sans-serif", padding: '20px' }}>
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        .banner { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: white; padding: 10px 20px; border-radius: 12px; margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 14px; }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 16px 20px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .user-avatar { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 20px; background: #8b5cf6; }
+        .btn-icon { padding: 10px 14px; border-radius: 10px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; cursor: pointer; background: ${modoOscuro ? '#1e293b' : 'white'}; color: inherit; font-size: 16px; }
+        .btn-icon:hover { background: #8b5cf6; color: white; border-color: #8b5cf6; }
+        
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 20px; }
+        .kpi-card { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 14px; padding: 16px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .kpi-value { font-size: 26px; font-weight: 800; display: block; }
+        .kpi-label { font-size: 11px; color: #94a3b8; }
+        
+        .scanner-panel { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 16px 20px; margin-bottom: 20px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .scanner-input { flex: 1; padding: 12px 18px; border-radius: 10px; border: 2px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; background: ${modoOscuro ? '#0f172a' : '#f8fafc'}; color: inherit; font-size: 15px; outline: none; min-width: 200px; }
+        .scanner-input:focus { border-color: #8b5cf6; }
+        .btn-scanner { padding: 12px 24px; background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: white; border: none; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 14px; }
+        
+        .filter-bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+        .filter-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; cursor: pointer; background: ${modoOscuro ? '#1e293b' : 'white'}; color: inherit; font-size: 12px; font-weight: 600; }
+        .filter-btn.active { background: #8b5cf6; color: white; border-color: #8b5cf6; }
+        
+        .tabs { display: flex; gap: 4px; margin-bottom: 16px; background: ${modoOscuro ? '#1e293b' : '#e2e8f0'}; padding: 4px; border-radius: 10px; }
+        .tab { padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; background: transparent; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; }
+        .tab.active { background: #8b5cf6; color: white; }
+        
+        .maquinas-grid, .lotes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .maquina-card, .lote-card { background: ${modoOscuro ? '#1e293b' : 'white'}; border-radius: 16px; padding: 18px; border: 1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; }
+        .maquina-card.disponible { border-left: 4px solid #10b981; }
+        .maquina-card.ocupada { border-left: 4px solid #f59e0b; }
+        
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .maquina-nombre { font-weight: 800; font-size: 15px; }
+        .status-badge { padding: 4px 12px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+        .status-badge.disponible { background: #d1fae5; color: #065f46; }
+        .status-badge.ocupada { background: #fef3c7; color: #92400e; }
+        
+        .stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; font-size: 12px; }
+        
+        .produccion-info { background: ${modoOscuro ? '#0f172a' : '#f8fafc'}; border-radius: 10px; padding: 12px; margin-top: 10px; }
+        .tiempo-valor { font-size: 22px; font-weight: 800; font-family: monospace; }
+        .progress-bar { height: 6px; background: ${modoOscuro ? '#334155' : '#e2e8f0'}; border-radius: 6px; margin: 8px 0; overflow: hidden; }
+        .progress-fill { height: 100%; border-radius: 6px; }
+        
+        .lote-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .lote-codigo { font-weight: 800; font-size: 14px; }
+        .prioridad-badge { padding: 3px 10px; border-radius: 10px; font-size: 10px; font-weight: 700; color: white; }
+        .lote-body { font-size: 12px; color: #64748b; display: grid; gap: 4px; margin: 8px 0; }
+        .btn-asignar, .btn-finalizar { width: 100%; padding: 8px; margin-top: 8px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 12px; color: white; }
+        .btn-asignar { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+        .btn-finalizar { background: linear-gradient(135deg, #10b981, #059669); }
+        .btn-historial { padding: 6px 14px; border: 1px solid #e2e8f0; border-radius: 8px; cursor: pointer; background: transparent; color: inherit; font-size: 11px; margin-top: 8px; }
+        
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 2000; backdrop-filter: blur(4px); }
+        .modal-box { background: white; border-radius: 20px; padding: 28px; max-width: 500px; width: 90%; max-height: 80vh; overflow-y: auto; position: relative; }
+        .modal-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer; background: #e2e8f0; font-size: 16px; }
+        .modal-box h2 { font-size: 20px; margin-bottom: 16px; }
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 12px; font-weight: 600; color: #64748b; margin-bottom: 6px; }
+        .form-input, .form-select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #e2e8f0; font-size: 14px; outline: none; background: white; }
+        .form-input:focus, .form-select:focus { border-color: #8b5cf6; }
+        .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+        .btn-cancel { padding: 10px 20px; border-radius: 10px; border: 1px solid #e2e8f0; cursor: pointer; background: transparent; font-weight: 600; }
+        .btn-confirm { padding: 10px 20px; border-radius: 10px; border: none; cursor: pointer; font-weight: 600; background: #8b5cf6; color: white; }
+        .btn-confirm:disabled { opacity: 0.5; }
+        
+        .notificaciones { position: fixed; top: 80px; right: 20px; z-index: 1500; display: flex; flex-direction: column; gap: 8px; }
+        .notif { padding: 12px 20px; border-radius: 30px; font-weight: 600; font-size: 13px; color: white; animation: slideIn 0.3s ease; display: flex; align-items: center; gap: 8px; }
+        .notif.success { background: #10b981; } .notif.error { background: #ef4444; } .notif.info { background: #8b5cf6; }
+        @keyframes slideIn { from { transform: translateX(100px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        .movimiento-flotante { position: fixed; bottom: 20px; right: 20px; background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: white; padding: 12px 20px; border-radius: 30px; z-index: 1000; animation: slideUp 0.3s ease; font-weight: 500; }
+        @keyframes slideUp { from { transform: translateY(100px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th { text-align: left; padding: 10px; background: #f8fafc; border-bottom: 2px solid #e2e8f0; font-size: 10px; text-transform: uppercase; color: #64748b; }
+        td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; }
+        
+        @media (max-width: 768px) { .maquinas-grid, .lotes-grid { grid-template-columns: 1fr; } }
+      `}</style>
 
-      {/* SCANNER */}
+      {/* BANNER */}
+      <div className="banner">✂️ NIKE PLOTTER · DEMO · {maquinas.length} máquinas · {lotesPendientes.length} pendientes</div>
+
+      {/* NOTIFICACIONES */}
+      <div className="notificaciones">
+        {notificaciones.map(n => <div key={n.id} className={`notif ${n.tipo}`}><span>{n.tipo === 'success' ? '✅' : n.tipo === 'error' ? '❌' : 'ℹ️'}</span>{n.mensaje}</div>)}
+      </div>
+
+      {/* MOVIMIENTO */}
+      {ultimoMovimiento && <div className="movimiento-flotante">{ultimoMovimiento.mensaje}</div>}
+
+      {/* HEADER */}
+      <div className="header-bar">
+        <div className="user-info" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="user-avatar">{auth.usuario?.nombre?.charAt(0)}</div>
+          <div>
+            <div style={{ fontWeight: 700 }}>{auth.usuario?.nombre}</div>
+            <div style={{ fontSize: '11px', color: '#94a3b8' }}>{auth.tipo === 'supervisor' ? '👔 Supervisor' : '🔧 Operador'}</div>
+          </div>
+        </div>
+        <div style={{ fontSize: '18px', fontWeight: 700, fontFamily: 'monospace' }}>{tiempoReal.toLocaleTimeString()}</div>
+        <div style={{ display: 'flex', gap: '6px' }}>
+          <button className="btn-icon" onClick={() => setModoOscuro(!modoOscuro)}>{modoOscuro ? '☀️' : '🌙'}</button>
+          <button className="btn-icon" onClick={cerrarSesion}>🚪</button>
+        </div>
+      </div>
+
+      {/* ESCÁNER */}
       <div className="scanner-panel">
-        <div className="scanner-title">
-          <span className="scanner-icon">📷</span>
-          <h3>Escáner de Códigos</h3>
-          <span className="scanner-badge">{loading ? '⏳' : '✅'} Listo</span>
-        </div>
-        <div className="scanner-input-wrapper">
-          <input ref={scannerRef} type="text" className="scanner-input"
-            value={codigoEscaneado} onChange={(e) => setCodigoEscaneado(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === 'Enter' && escanearLote(codigoEscaneado)}
-            placeholder="ESCANEE EL CÓDIGO DEL LOTE AQUÍ..." disabled={loading} autoFocus />
-          <button className="scanner-btn" onClick={() => escanearLote(codigoEscaneado)} disabled={loading || !codigoEscaneado}>
-            {loading ? '⏳ Procesando...' : '⚡ PROCESAR'}
-          </button>
-        </div>
-        <div className="scanner-hints">
-          <span className="hint primary">📦 1° ESCANEO → Validar y asignar máquina</span>
-          <span className="hint success">✅ 2° ESCANEO → Validar y finalizar producción</span>
-        </div>
+        <span style={{ fontSize: '20px' }}>📷</span>
+        <input ref={scannerRef} type="text" className="scanner-input"
+          value={codigoEscaneado} onChange={(e) => setCodigoEscaneado(e.target.value.toUpperCase())}
+          onKeyDown={(e) => e.key === 'Enter' && escanearLote(codigoEscaneado)}
+          placeholder="ESCANEE CÓDIGO DE LOTE..." autoFocus />
+        <button className="btn-scanner" onClick={() => escanearLote(codigoEscaneado)} disabled={loading || !codigoEscaneado}>⚡ PROCESAR</button>
+      </div>
+      <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', fontSize: '12px', color: '#94a3b8' }}>
+        <span>📦 1° Escaneo → Asignar a plotter</span>
+        <span>✅ 2° Escaneo → Finalizar corte</span>
       </div>
 
       {/* KPIs */}
       <div className="kpi-grid">
-        <div className="kpi-card"><div className="kpi-icon">🖨️</div><div className="kpi-value">{maquinasOcupadas.length}</div><div className="kpi-label">Activas</div></div>
-        <div className="kpi-card"><div className="kpi-icon">✅</div><div className="kpi-value">{maquinasDisponibles.length}</div><div className="kpi-label">Disponibles</div></div>
-        <div className="kpi-card"><div className="kpi-icon">📦</div><div className="kpi-value">{formatNumber(totalProducidoHoy)}</div><div className="kpi-label">Prod. Hoy</div></div>
-        <div className="kpi-card"><div className="kpi-icon">⚡</div><div className="kpi-value">{eficienciaPromedioReal}%</div><div className="kpi-label">Eficiencia</div></div>
-        <div className="kpi-card"><div className="kpi-icon">📋</div><div className="kpi-value">{lotesEnProduccion.length}</div><div className="kpi-label">En Proceso</div></div>
-        <div className="kpi-card"><div className="kpi-icon">✅</div><div className="kpi-value">{lotesCompletadosHoy}</div><div className="kpi-label">Completados</div></div>
-        <div className="kpi-card"><div className="kpi-icon">⏱️</div><div className="kpi-value">{formatTiempoHumano(tiempoPromedioProduccion)}</div><div className="kpi-label">T. Promedio</div></div>
+        {[
+          { icon: '✂️', value: `${maquinasOcupadas.length}/${maquinas.length}`, label: 'Plotters Activos' },
+          { icon: '✅', value: maquinasDisponibles.length, label: 'Disponibles' },
+          { icon: '📦', value: formatNumber(totalProducidoHoy), label: 'Prod. Hoy' },
+          { icon: '⚡', value: `${Math.round(historialProduccion.reduce((s,h) => s+(h.eficiencia||0),0) / Math.max(historialProduccion.length,1))}%`, label: 'Eficiencia' },
+          { icon: '📋', value: lotesEnProduccion.length, label: 'Cortando' },
+        ].map(kpi => (
+          <div key={kpi.label} className="kpi-card">
+            <span style={{ fontSize: '22px' }}>{kpi.icon}</span>
+            <span className="kpi-value">{kpi.value}</span>
+            <span className="kpi-label">{kpi.label}</span>
+          </div>
+        ))}
       </div>
 
       {/* FILTROS */}
-      <div className="filters-bar">
-        <div className="filter-group">
-          <span className="filter-label">Filtrar:</span>
-          <div className="filter-buttons">
-            <button className={`filter-btn ${filtroEstado === 'todas' ? 'active' : ''}`} onClick={() => setFiltroEstado('todas')}>📋 Todas ({maquinas.length})</button>
-            <button className={`filter-btn ${filtroEstado === 'disponible' ? 'active' : ''}`} onClick={() => setFiltroEstado('disponible')}>✅ Disp ({maquinasDisponibles.length})</button>
-            <button className={`filter-btn ${filtroEstado === 'ocupada' ? 'active' : ''}`} onClick={() => setFiltroEstado('ocupada')}>⚡ Ocup ({maquinasOcupadas.length})</button>
-          </div>
-        </div>
-        <div className="search-box">
-          <span className="search-icon">🔍</span>
-          <input type="text" placeholder="Buscar máquina..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
-          {busqueda && <button className="search-clear" onClick={() => setBusqueda('')}>✕</button>}
-        </div>
+      <div className="filter-bar">
+        <button className={`filter-btn ${filtroEstado === 'todas' ? 'active' : ''}`} onClick={() => setFiltroEstado('todas')}>Todas ({maquinas.length})</button>
+        <button className={`filter-btn ${filtroEstado === 'disponible' ? 'active' : ''}`} onClick={() => setFiltroEstado('disponible')}>✅ Disp ({maquinasDisponibles.length})</button>
+        <button className={`filter-btn ${filtroEstado === 'ocupada' ? 'active' : ''}`} onClick={() => setFiltroEstado('ocupada')}>⚡ Ocup ({maquinasOcupadas.length})</button>
+        <input type="text" placeholder="🔍 Buscar..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+          style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', marginLeft: 'auto', background: modoOscuro ? '#1e293b' : 'white', color: 'inherit' }} />
       </div>
 
       {/* TABS */}
-      <div className="lotes-tabs">
-        <button className={`lotes-tab-btn ${vistaLotes === 'pendientes' ? 'active' : ''}`} onClick={() => setVistaLotes('pendientes')}>
-          📋 Pendientes <span className="tab-count">{lotesPendientes.length}</span>
-        </button>
-        <button className={`lotes-tab-btn ${vistaLotes === 'proceso' ? 'active' : ''}`} onClick={() => setVistaLotes('proceso')}>
-          ⚙️ En Producción <span className="tab-count">{lotesEnProduccion.length}</span>
-        </button>
+      <div className="tabs">
+        <button className={`tab ${vistaLotes === 'pendientes' ? 'active' : ''}`} onClick={() => setVistaLotes('pendientes')}>📋 Pendientes ({lotesPendientes.length})</button>
+        <button className={`tab ${vistaLotes === 'proceso' ? 'active' : ''}`} onClick={() => setVistaLotes('proceso')}>⚙️ Producción ({lotesEnProduccion.length})</button>
       </div>
 
       {/* MÁQUINAS */}
-      <div className="section-title">
-        <h2>🖨️ Panel de Plotters</h2>
-        <div className="title-info">
-          <span className="update-time">🔄 {ultimaActualizacion.toLocaleTimeString()}</span>
-          <span className="refresh-auto">Auto: 10s</span>
-        </div>
-      </div>
-
-      {loading && maquinas.length === 0 ? (
-        <div className="loading-grid"><div className="spinner"></div><p>Cargando máquinas...</p></div>
-      ) : (
-        <div className="maquinas-grid">
-          {maquinasFiltradas.map(maquina => {
-            const produccion = lotesEnProduccion.find(p => p.maquinaId === maquina.id);
-            return (
-              <div key={maquina.id} className={`maquina-card ${maquina.estado} ${produccion ? 'produciendo' : ''}`}
-                style={{ borderTop: `4px solid ${maquina.color_hex || maquina.color || '#8b5cf6'}` }}>
-                <div className="card-header">
-                  <div className="maquina-info">
-                    <span className="maquina-icon">🖨️</span>
-                    <div>
-                      <span className="maquina-nombre">{maquina.nombre}</span>
-                      <span className="maquina-codigo">{maquina.codigo}</span>
-                    </div>
-                  </div>
-                  <div className={`maquina-status ${maquina.estado}`}>
-                    <span className="status-dot"></span>
-                    {maquina.estado === 'disponible' ? '✅ DISPONIBLE' : '⚡ PRODUCIENDO'}
-                  </div>
+      <h3 style={{ marginBottom: '12px' }}>✂️ Panel de Plotters</h3>
+      <div className="maquinas-grid">
+        {maquinasFiltradas.map(m => {
+          const prod = lotesEnProduccion.find(p => p.maquinaId === m.id);
+          return (
+            <div key={m.id} className={`maquina-card ${m.estado}`} style={{ borderTop: `4px solid ${m.color}` }}>
+              <div className="card-header">
+                <div>
+                  <span className="maquina-nombre">{m.nombre}</span>
+                  <span style={{ fontSize: '11px', color: '#94a3b8', display: 'block' }}>{m.codigo}</span>
                 </div>
-                <div className="card-stats">
-                  <div className="stat"><span>🌡️</span><span>{maquina.temperatura || 42}°C</span></div>
-                  <div className="stat"><span>⚡</span><span>{formatNumber(maquina.velocidad)} pz/h</span></div>
-                  <div className="stat"><span>📊</span><span>{maquina.eficiencia || 92}%</span></div>
-                  <div className="stat"><span>💧</span><span>{maquina.tinta || 85}%</span></div>
-                </div>
-                {produccion && (
-                  <div className="produccion-info">
-                    <div className="lote-codigo">📦 {produccion.loteCodigo}</div>
-                    <div className="tiempo-real-display">
-                      <span className="tiempo-icon">⏱️</span>
-                      <span className="tiempo-valor-grande">{produccion.tiempoFormateado || '00:00:00'}</span>
-                    </div>
-                    <div className="progress-bar">
-                      <div className="progress-fill animated" style={{ width: `${Math.min(100, produccion.progreso || 0)}%` }} />
-                    </div>
-                    <div className="cantidad-info">
-                      <span>{formatNumber(produccion.cantidadProcesada)}</span><span>/</span>
-                      <span>{formatNumber(produccion.cantidadTotal)} pz</span>
-                      <span className="progreso-porcentaje">({Math.round(produccion.progreso || 0)}%)</span>
-                    </div>
-                    {produccion.supervisorNombre && <div className="supervisor-info">👔 {produccion.supervisorNombre}</div>}
-                    {produccion.operadorNombre && <div className="operador-info">👤 {produccion.operadorNombre}</div>}
-                  </div>
-                )}
-                <div className="card-footer">
-                  <button className="btn-historial" onClick={() => verHistorialMaquina(maquina)}>📋 Historial</button>
-                </div>
+                <span className={`status-badge ${m.estado}`}>{m.estado === 'ocupada' ? '⚡ Ocupada' : '✅ Disponible'}</span>
               </div>
-            );
-          })}
-        </div>
-      )}
+              <div className="stats-row">
+                <span>🌡️ {m.temperatura}°C</span>
+                <span>⚡ {formatNumber(m.velocidad)} pz/h</span>
+                <span>📊 {m.eficiencia}%</span>
+                <span>💧 {m.tinta}%</span>
+              </div>
+              
+              {prod && (
+                <div className="produccion-info">
+                  <div style={{ fontWeight: 700 }}>📦 {prod.loteCodigo}</div>
+                  <div className="tiempo-valor" style={{ color: m.color, margin: '6px 0' }}>⏱️ {prod.tiempoFormateado || '00:00:00'}</div>
+                  <div className="progress-bar"><div className="progress-fill" style={{ width: `${Math.min(100, prod.progreso || 0)}%`, background: `linear-gradient(90deg, ${m.color}, ${m.color}88)` }} /></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginTop: '4px' }}>
+                    <span>{formatNumber(prod.cantidadProcesada)} / {formatNumber(prod.cantidadTotal)} pz</span>
+                    <span>{Math.round(prod.progreso || 0)}%</span>
+                  </div>
+                </div>
+              )}
+              
+              <button className="btn-historial" onClick={() => setModalHistorial({ abierto: true, maquina: m })}>📋 Historial</button>
+            </div>
+          );
+        })}
+      </div>
 
       {/* PENDIENTES */}
       {vistaLotes === 'pendientes' && (
-        <div className="lotes-section">
-          <div className="section-title"><h2>📋 Buzón Pendientes</h2><span className="badge">{lotesPendientes.length}</span></div>
-          {lotesPendientes.length === 0 ? (
-            <div className="empty-state"><span>📭</span><p>Sin lotes pendientes</p></div>
-          ) : (
-            <div className="lotes-grid">
-              {lotesPendientes.map(lote => (
-                <div key={lote.id} className={`lote-card prioridad-${lote.prioridad || 'media'}`}>
-                  <div className="lote-header">
-                    <span className="lote-codigo">{lote.codigo}</span>
-                    <span className="prioridad-badge" style={{ background: COLORES_PRIORIDAD[lote.prioridad] || '#f59e0b' }}>
-                      {lote.prioridad === 'alta' ? '🔴 ALTA' : lote.prioridad === 'media' ? '🟡 MEDIA' : '🟢 BAJA'}
-                    </span>
-                  </div>
-                  <div className="lote-body">
-                    <div className="lote-row"><strong>🏢 Cliente:</strong> <span>{lote.cliente || '-'}</span></div>
-                    <div className="lote-row"><strong>📦 Producto:</strong> <span>{lote.producto || '-'}</span></div>
-                    <div className="lote-row"><strong>📊 Cantidad:</strong> <span className="lote-cantidad">{formatNumber(lote.cantidad)} uds</span></div>
-                    <div className="lote-row"><strong>📅 Ingreso:</strong> <span>{formatFecha(lote.fechaInicio || lote.fecha_ingreso)}</span></div>
-                  </div>
-                  <div className="lote-footer">
-                    <button className="btn-asignar" onClick={() => abrirAsignacionDesdeBuzon(lote)}>🔍 ASIGNAR</button>
-                  </div>
+        <div>
+          <h3 style={{ marginBottom: '12px' }}>📋 Buzón Pendientes Nike</h3>
+          <div className="lotes-grid">
+            {lotesPendientes.map(l => (
+              <div key={l.id} className="lote-card">
+                <div className="lote-header">
+                  <span className="lote-codigo">{l.codigo}</span>
+                  <span className="prioridad-badge" style={{ background: COLORES_PRIORIDAD[l.prioridad] }}>{l.prioridad === 'alta' ? '🔴 ALTA' : l.prioridad === 'media' ? '🟡 MEDIA' : '🟢 BAJA'}</span>
                 </div>
-              ))}
-            </div>
-          )}
+                <div className="lote-body">
+                  <span>🏢 {l.cliente} · 📦 {l.producto}</span>
+                  <span>📏 Talle: {l.talle} · 🎨 {l.color}</span>
+                  <span>📊 {formatNumber(l.cantidad)} uds · 📦 {l.pedidoNike}</span>
+                </div>
+                <button className="btn-asignar" onClick={() => escanearLote(l.codigo)}>📌 ASIGNAR A PLOTTER</button>
+              </div>
+            ))}
+            {lotesPendientes.length === 0 && <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '40px', color: '#94a3b8' }}>📭 Sin lotes pendientes</div>}
+          </div>
         </div>
       )}
 
       {/* PRODUCCIÓN */}
       {vistaLotes === 'proceso' && (
-        <div className="lotes-section">
-          <div className="section-title"><h2>⚙️ Producción Activa</h2><span className="badge live">● {lotesEnProduccion.length}</span></div>
-          {lotesEnProduccion.length === 0 ? (
-            <div className="empty-state"><span>⚙️</span><p>Sin producción activa</p></div>
-          ) : (
-            <div className="lotes-grid proceso-grid">
-              {lotesEnProduccion.map(p => {
-                const maq = maquinas.find(m => m.id === p.maquinaId);
-                return (
-                  <div key={p.id} className="lote-card en-proceso-card">
-                    <div className="lote-header">
-                      <span className="lote-codigo">{p.loteCodigo}</span>
-                      <span className="estado-badge en-proceso">⚡ PRODUCIENDO</span>
-                    </div>
-                    <div className="lote-body">
-                      <div className="lote-row"><strong>🖨️ Máquina:</strong> <span>{p.maquinaNombre} ({maq?.codigo})</span></div>
-                      <div className="lote-row"><strong>👔 Supervisor:</strong> <span>{p.supervisorNombre || '-'}</span></div>
-                      <div className="lote-row"><strong>👤 Operador:</strong> <span>{p.operadorNombre || '-'}</span></div>
-                      <div className="tiempo-real-produccion">
-                        <span>⏱️</span>
-                        <strong>{p.tiempoFormateado || '00:00:00'}</strong>
-                      </div>
-                      <div className="lote-row"><strong>📦 Avance:</strong> <span>{formatNumber(p.cantidadProcesada)} / {formatNumber(p.cantidadTotal)} pz</span></div>
-                      <div className="lote-row"><strong>📅 Inicio:</strong> <span>{formatFecha(p.fechaInicio)}</span></div>
-                      <div className="progress-section">
-                        <div className="progress-header"><span>Progreso</span><span>{Math.round(p.progreso || 0)}%</span></div>
-                        <div className="progress-bar large">
-                          <div className="progress-fill animated" style={{ width: `${Math.max(1, p.progreso || 0)}%` }} />
-                        </div>
-                      </div>
-                    </div>
-                    <div className="lote-footer">
-                      <button className="btn-finalizar" onClick={() => escanearLote(p.loteCodigo)}>🔍 FINALIZAR</button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        <div>
+          <h3 style={{ marginBottom: '12px' }}>⚙️ Corte Activo</h3>
+          <div className="lotes-grid">
+            {lotesEnProduccion.map(p => (
+              <div key={p.id} className="lote-card" style={{ borderLeft: '3px solid #8b5cf6' }}>
+                <div className="lote-header">
+                  <span className="lote-codigo">{p.loteCodigo}</span>
+                  <span style={{ background: '#ede9fe', color: '#6d28d9', padding: '3px 10px', borderRadius: '10px', fontSize: '10px', fontWeight: 700 }}>⚡ CORTANDO</span>
+                </div>
+                <div className="lote-body">
+                  <span>✂️ {p.maquinaNombre}</span>
+                  <span>👔 {p.supervisorNombre || '-'} | 👤 {p.operadorNombre || '-'}</span>
+                  <span>📦 {formatNumber(p.cantidadProcesada)} / {formatNumber(p.cantidadTotal)} pz</span>
+                  <span>⏱️ {p.tiempoFormateado || '00:00:00'}</span>
+                  <div className="progress-bar"><div className="progress-fill" style={{ width: `${Math.max(1, p.progreso || 0)}%`, background: 'linear-gradient(90deg, #8b5cf6, #a78bfa)' }} /></div>
+                  <span style={{ fontSize: '11px' }}>{Math.round(p.progreso || 0)}%</span>
+                </div>
+                <button className="btn-finalizar" onClick={() => escanearLote(p.loteCodigo)}>✅ FINALIZAR CORTE</button>
+              </div>
+            ))}
+            {lotesEnProduccion.length === 0 && <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '40px', color: '#94a3b8' }}>⚙️ Sin producción activa</div>}
+          </div>
         </div>
       )}
 
-      {/* MODAL VALIDAR SUPERVISOR */}
-      {modal.validarSupervisor.abierto && (
-        <div className="modal-overlay" onClick={() => setModal(prev => ({ ...prev, validarSupervisor: { abierto: false, lote: null, accion: '' } }))}>
-          <div className="modal-container" onClick={e => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setModal(prev => ({ ...prev, validarSupervisor: { abierto: false, lote: null, accion: '' } }))}>✕</button>
-            <div className="modal-icon">🔐</div>
-            <h2>Validar Supervisor</h2>
-            <div className="modal-info">
-              <div className="info-row"><span>📦 Lote:</span><strong>{modal.validarSupervisor.lote?.loteCodigo || modal.validarSupervisor.lote?.codigo}</strong></div>
-              <div className="info-row"><span>🎯 Acción:</span><strong>{modal.validarSupervisor.accion === 'asignar' ? '📌 Asignar' : '✅ Finalizar'}</strong></div>
+      {/* MODAL VALIDAR */}
+      {modalValidar.abierto && (
+        <div className="modal-overlay" onClick={() => setModalValidar({ abierto: false, lote: null, accion: '' })}>
+          <div className="modal-box" onClick={e => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setModalValidar({ abierto: false, lote: null, accion: '' })}>✕</button>
+            <h2>🔐 Validar Supervisor</h2>
+            <div style={{ marginBottom: '16px', padding: '10px', background: '#f8fafc', borderRadius: '8px' }}>
+              <p><strong>📦 Lote:</strong> {modalValidar.lote?.loteCodigo || modalValidar.lote?.codigo}</p>
+              <p><strong>🎯 Acción:</strong> <span style={{ color: modalValidar.accion === 'finalizar' ? '#ef4444' : '#10b981', fontWeight: 600 }}>{modalValidar.accion === 'asignar' ? '📌 Asignar' : '✅ Finalizar'}</span></p>
             </div>
             <div className="form-group">
               <label>🔑 Código Supervisor</label>
-              <input type="text" className="form-input large" value={carnetSupervisor}
-                onChange={(e) => setCarnetSupervisor(e.target.value.toUpperCase())}
-                onKeyDown={(e) => e.key === 'Enter' && validarSupervisorYContinuar()}
-                placeholder="INGRESE CÓDIGO" autoFocus />
+              <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '6px' }}>💡 SUP-001, SUP-002</div>
+              <input className="form-input" type="text" value={carnetSupervisor} onChange={(e) => setCarnetSupervisor(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && validarSupervisorYContinuar()} placeholder="CÓDIGO" autoFocus />
             </div>
             <div className="modal-actions">
-              <button className="btn-secondary" onClick={() => setModal(prev => ({ ...prev, validarSupervisor: { abierto: false, lote: null, accion: '' } }))}>Cancelar</button>
-              <button className="btn-primary" onClick={validarSupervisorYContinuar}>✅ Validar</button>
+              <button className="btn-cancel" onClick={() => setModalValidar({ abierto: false, lote: null, accion: '' })}>Cancelar</button>
+              <button className="btn-confirm" onClick={validarSupervisorYContinuar}>✅ Validar</button>
             </div>
           </div>
         </div>
       )}
 
       {/* MODAL ASIGNAR */}
-      {modal.asignar.abierto && modal.asignar.lote && (
-        <div className="modal-overlay" onClick={() => setModal(prev => ({ ...prev, asignar: { abierto: false, lote: null, supervisor: null } }))}>
-          <div className="modal-container" onClick={e => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setModal(prev => ({ ...prev, asignar: { abierto: false, lote: null, supervisor: null } }))}>✕</button>
-            <div className="modal-icon">📌</div>
-            <h2>Asignar Lote a Plotter</h2>
-            <div className="modal-info">
-              <div className="info-row"><span>📦 Lote:</span><strong>{modal.asignar.lote.codigo}</strong></div>
-              <div className="info-row"><span>🏢 Cliente:</span><span>{modal.asignar.lote.cliente || '-'}</span></div>
-              <div className="info-row"><span>📊 Cantidad:</span><span>{formatNumber(modal.asignar.lote.cantidad)} uds</span></div>
-              <div className="info-row"><span>👔 Supervisor:</span><strong>{modal.asignar.supervisor?.nombre}</strong></div>
+      {modalAsignar.abierto && modalAsignar.lote && (
+        <div className="modal-overlay" onClick={() => setModalAsignar({ abierto: false, lote: null, supervisor: null })}>
+          <div className="modal-box" onClick={e => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setModalAsignar({ abierto: false, lote: null, supervisor: null })}>✕</button>
+            <h2>📌 Asignar a Plotter</h2>
+            <div style={{ marginBottom: '16px', padding: '10px', background: '#f8fafc', borderRadius: '8px' }}>
+              <p><strong>📦 {modalAsignar.lote.codigo}</strong></p>
+              <p>🏢 {modalAsignar.lote.cliente} · 📊 {formatNumber(modalAsignar.lote.cantidad)} uds</p>
+              <p>👔 {modalAsignar.supervisor?.nombre}</p>
             </div>
             <div className="form-group">
-              <label>🖨️ Máquina</label>
-              <select className="form-select large" value={maquinaSeleccionada?.id || ""}
-                onChange={(e) => setMaquinaSeleccionada(maquinas.find(m => m.id === parseInt(e.target.value)))}>
-                <option value="">-- SELECCIONAR --</option>
-                {maquinasDisponibles.map(m => (
-                  <option key={m.id} value={m.id}>{m.nombre} ({m.codigo}) - {m.velocidad} pz/h</option>
-                ))}
+              <label>✂️ Plotter</label>
+              <select className="form-select" value={maquinaSeleccionada?.id || ''} onChange={(e) => setMaquinaSeleccionada(maquinas.find(m => m.id === parseInt(e.target.value)))}>
+                <option value="">-- Seleccionar --</option>
+                {maquinasDisponibles.map(m => <option key={m.id} value={m.id}>{m.nombre} ({m.velocidad} pz/h)</option>)}
               </select>
             </div>
             <div className="form-group">
               <label>👤 Operador</label>
               <select className="form-select" value={operadorSeleccionado} onChange={(e) => setOperadorSeleccionado(e.target.value)}>
-                <option value="">-- Sin operador --</option>
-                {operadores.map(o => <option key={o.id} value={o.id}>{o.nombre} ({o.codigo})</option>)}
+                <option value="">-- Opcional --</option>
+                {OPERADORES_PLOTTER_DEMO.map(o => <option key={o.id} value={o.id}>{o.nombre}</option>)}
               </select>
             </div>
-            <div className="form-group">
-              <label>📝 Observaciones</label>
-              <textarea className="form-textarea" rows="3" value={observaciones} onChange={(e) => setObservaciones(e.target.value)} />
-            </div>
             <div className="modal-actions">
-              <button className="btn-secondary" onClick={() => setModal(prev => ({ ...prev, asignar: { abierto: false, lote: null, supervisor: null } }))}>Cancelar</button>
-              <button className="btn-primary large" onClick={asignarLote} disabled={!maquinaSeleccionada}>✅ ASIGNAR</button>
+              <button className="btn-cancel" onClick={() => setModalAsignar({ abierto: false, lote: null, supervisor: null })}>Cancelar</button>
+              <button className="btn-confirm" onClick={asignarLote} disabled={!maquinaSeleccionada}>✅ ASIGNAR</button>
             </div>
           </div>
         </div>
       )}
 
       {/* MODAL HISTORIAL */}
-      {modal.historial.abierto && modal.historial.maquina && (
-        <div className="modal-overlay" onClick={() => setModal(prev => ({ ...prev, historial: { abierto: false, maquina: null, datos: [] } }))}>
-          <div className="modal-container modal-xl" onClick={e => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setModal(prev => ({ ...prev, historial: { abierto: false, maquina: null, datos: [] } }))}>✕</button>
-            <div className="modal-icon">📋</div>
-            <h2>Historial de {modal.historial.maquina.nombre}</h2>
-            <div className="historial-resumen">
-              <div className="resumen-item"><span>📦 Total:</span><strong>{formatNumber(modal.historial.datos.reduce((acc, p) => acc + (p.cantidadProcesada || p.cantidad_procesada || 0), 0))} pz</strong></div>
-              <div className="resumen-item"><span>🔄 Lotes:</span><strong>{modal.historial.datos.length}</strong></div>
-              <div className="resumen-item"><span>⚡ Ef.:</span><strong>{Math.round(modal.historial.datos.reduce((acc, p) => acc + (p.eficiencia || 0), 0) / (modal.historial.datos.length || 1))}%</strong></div>
+      {modalHistorial.abierto && modalHistorial.maquina && (
+        <div className="modal-overlay" onClick={() => setModalHistorial({ abierto: false, maquina: null })}>
+          <div className="modal-box" style={{ maxWidth: '700px' }} onClick={e => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setModalHistorial({ abierto: false, maquina: null })}>✕</button>
+            <h2>📋 {modalHistorial.maquina.nombre}</h2>
+            <div style={{ display: 'flex', gap: '12px', margin: '12px 0', flexWrap: 'wrap' }}>
+              {[
+                { label: 'Total', value: formatNumber(historialProduccion.filter(h => h.maquinaId === modalHistorial.maquina.id).reduce((s, h) => s + (h.cantidadProcesada || 0), 0)) + ' pz' },
+                { label: 'Lotes', value: historialProduccion.filter(h => h.maquinaId === modalHistorial.maquina.id).length },
+                { label: 'Efic.', value: `${Math.round(historialProduccion.filter(h => h.maquinaId === modalHistorial.maquina.id).reduce((s, h) => s + (h.eficiencia || 0), 0) / Math.max(historialProduccion.filter(h => h.maquinaId === modalHistorial.maquina.id).length, 1))}%` },
+              ].map(s => (
+                <div key={s.label} style={{ background: '#f8fafc', padding: '10px', borderRadius: '10px' }}>
+                  <span style={{ fontSize: '10px', color: '#94a3b8', display: 'block' }}>{s.label}</span>
+                  <strong>{s.value}</strong>
+                </div>
+              ))}
             </div>
-            {modal.historial.datos.length === 0 ? <p className="no-data">Sin registros</p> : (
-              <div className="historial-tabla-wrapper">
-                <table className="historial-tabla">
-                  <thead><tr><th>📦 Lote</th><th>📊 Cantidad</th><th>📅 Inicio</th><th>📅 Fin</th><th>⏱️ Tiempo</th><th>⚡ Ef.</th><th>👔 Supervisor</th><th>👤 Operador</th><th>📍 Destino</th></tr></thead>
-                  <tbody>
-                    {modal.historial.datos.map((prod, idx) => (
-                      <tr key={prod.id || idx} className={idx % 2 === 0 ? 'even' : 'odd'}>
-                        <td><strong>{prod.loteCodigo || prod.lote_codigo || '-'}</strong></td>
-                        <td>{formatNumber(prod.cantidadProcesada || prod.cantidad_procesada)}/{formatNumber(prod.cantidadTotal || prod.cantidad_total)}</td>
-                        <td>{formatFecha(prod.fechaInicio || prod.fecha_inicio)}</td>
-                        <td>{formatFecha(prod.fechaFin || prod.fecha_fin)}</td>
-                        <td className="tiempo-cell">{formatTiempo(prod.tiempoTotal || prod.tiempo_total || 0)}</td>
-                        <td><span className={`eficiencia-badge ${(prod.eficiencia || 0) >= 90 ? 'alta' : (prod.eficiencia || 0) >= 70 ? 'media' : 'baja'}`}>{prod.eficiencia || 0}%</span></td>
-                        <td>{prod.supervisorNombre || prod.supervisor_nombre || '-'}</td>
-                        <td>{prod.operadorNombre || prod.operador_nombre || '-'}</td>
-                        <td><span className="destino-badge">{prod.destino || 'Calidad'}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>Lote</th><th>Cantidad</th><th>Inicio</th><th>Fin</th><th>Tiempo</th><th>Efic.</th></tr></thead>
+                <tbody>
+                  {historialProduccion.filter(h => h.maquinaId === modalHistorial.maquina.id).map(h => (
+                    <tr key={h.id}>
+                      <td><strong>{h.loteCodigo}</strong></td>
+                      <td>{formatNumber(h.cantidadProcesada)}/{formatNumber(h.cantidadTotal)}</td>
+                      <td>{new Date(h.fechaInicio).toLocaleTimeString()}</td>
+                      <td>{new Date(h.fechaFin).toLocaleTimeString()}</td>
+                      <td>{formatTiempoHumano(h.tiempoTotal)}</td>
+                      <td>{h.eficiencia}%</td>
+                    </tr>
+                  ))}
+                  {historialProduccion.filter(h => h.maquinaId === modalHistorial.maquina.id).length === 0 && (
+                    <tr><td colSpan="6" style={{ textAlign: 'center', padding: '20px', color: '#94a3b8' }}>Sin registros</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
-
-      {/* NOTIFICACIONES */}
-      <div className="notificaciones-wrapper">
-        {notificaciones.map(n => (
-          <div key={n.id} className={`notificacion ${n.tipo} slide-in`}>
-            <span className="notificacion-icon">{n.tipo === 'success' ? '✅' : n.tipo === 'error' ? '❌' : 'ℹ️'}</span>
-            <span className="notificacion-mensaje">{n.mensaje}</span>
-          </div>
-        ))}
-      </div>
-
-      <button className="scroll-top" onClick={scrollToTop}>↑</button>
-
-      <div className="status-bar">
-        <span>🖨️ Plotter PRO v2.0</span>
-        <span>● {conectado ? 'Conectado' : 'Desconectado'}</span>
-        <span>{maquinas.length} máquinas</span>
-        <span>{lotesEnProduccion.length} en producción</span>
-        <span>{ultimaActualizacion.toLocaleTimeString()}</span>
-      </div>
     </div>
   );
 };

@@ -11,7 +11,19 @@ const Login = () => {
   const [usuarioInfo, setUsuarioInfo] = useState(null);
   const inputRef = useRef(null);
 
-  const API_URL = 'http://localhost:5001/api';
+  // Base de datos local de usuarios demo
+  const DEMO_USERS = [
+    { id: 1, codigo: 'ADMIN', nombre: 'Administrador', tipo: 'admin', area: 'admin', avatar: '👑', color: '#ef4444' },
+    { id: 2, codigo: 'ADM001', nombre: 'Admin Principal', tipo: 'admin', area: 'admin', avatar: '👑', color: '#ef4444' },
+    { id: 3, codigo: 'DIS001', nombre: 'Ana Diseñadora', tipo: 'disenador', area: 'diseno', avatar: '🎨', color: '#3b82f6' },
+    { id: 4, codigo: 'DIS002', nombre: 'Carlos Creativo', tipo: 'disenador', area: 'diseno', avatar: '🎨', color: '#3b82f6' },
+    { id: 5, codigo: 'CAL001', nombre: 'María Inspectora', tipo: 'inspector', area: 'calidad', avatar: '✅', color: '#10b981' },
+    { id: 6, codigo: 'CAL002', nombre: 'Pedro Calidad', tipo: 'supervisor', area: 'calidad', avatar: '✅', color: '#10b981' },
+    { id: 7, codigo: 'OPE001', nombre: 'Luis Operador', tipo: 'operador', area: 'sublimado', avatar: '🔧', color: '#06b6d4' },
+    { id: 8, codigo: 'OPE002', nombre: 'Juan Plotter', tipo: 'operador', area: 'plotter', avatar: '🔧', color: '#06b6d4' },
+    { id: 9, codigo: 'SUP001', nombre: 'Elena Supervisora', tipo: 'supervisor', area: 'sublimado', avatar: '👔', color: '#8b5cf6' },
+    { id: 10, codigo: 'RH001', nombre: 'Roberto RH', tipo: 'coordinador', area: 'rh', avatar: '👥', color: '#f59e0b' },
+  ];
 
   useEffect(() => {
     if (inputRef.current) inputRef.current.focus();
@@ -83,49 +95,15 @@ const Login = () => {
     setUsuarioInfo(null);
 
     try {
-      // Verificar si es admin
-      if (codigo.toUpperCase() === 'ADMIN' || codigo.toUpperCase() === 'ADM001') {
-        // Intentar login admin con contraseña por defecto
-        const adminResponse = await fetch(`${API_URL}/auth/admin/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: 'TEGRA2026' })
-        });
-        
-        const adminData = await adminResponse.json();
-        
-        if (adminData.success) {
-          const adminUser = {
-            id: 0,
-            codigo: 'ADMIN',
-            nombre: 'Administrador',
-            tipo: 'admin',
-            area: 'admin',
-            rol: 'admin',
-            avatar: '👑',
-            color: '#ef4444'
-          };
-          
-          setUsuarioInfo(adminUser);
-          localStorage.setItem('token', adminData.token);
-          localStorage.setItem('usuario', JSON.stringify(adminUser));
-          
-          setTimeout(() => navigate('/dashboard'), 1500);
-          return;
-        }
-      }
+      // Simular delay de red
+      await new Promise(resolve => setTimeout(resolve, 800));
 
-      // Login normal por código
-      const response = await fetch(`${API_URL}/auth/login-by-code`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: codigo.toUpperCase() })
-      });
+      // Buscar usuario en la base de datos demo
+      const usuario = DEMO_USERS.find(
+        u => u.codigo === codigo.toUpperCase()
+      );
 
-      const data = await response.json();
-
-      if (data.success) {
-        const usuario = data.usuario;
+      if (usuario) {
         const rol = determinarRol(usuario);
         
         // Agregar rol al objeto usuario
@@ -133,7 +111,15 @@ const Login = () => {
         
         setUsuarioInfo(usuario);
         
-        localStorage.setItem('token', data.token || '');
+        // Simular token JWT
+        const fakeToken = btoa(JSON.stringify({ 
+          userId: usuario.id, 
+          codigo: usuario.codigo, 
+          rol: rol,
+          exp: Date.now() + 86400000 
+        }));
+        
+        localStorage.setItem('token', fakeToken);
         localStorage.setItem('usuario', JSON.stringify(usuario));
 
         setTimeout(() => {
@@ -161,7 +147,7 @@ const Login = () => {
           }
         }, 1500);
       } else {
-        setError(data.message || '❌ Código de carnet inválido');
+        setError('❌ Código de carnet inválido');
         setCodigo('');
         if (inputRef.current) inputRef.current.focus();
       }

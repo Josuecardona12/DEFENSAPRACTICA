@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './Dashboard.css';
 import {
   Chart as ChartJS,
@@ -16,944 +16,894 @@ import {
 } from 'chart.js';
 import { Line, Bar, Doughnut, Radar } from 'react-chartjs-2';
 
+// Registrar componentes de Chart.js
 ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  Title,
-  Tooltip,
-  Legend,
-  ArcElement,
-  Filler,
-  RadialLinearScale
+  CategoryScale, LinearScale, PointElement, LineElement,
+  BarElement, Title, Tooltip, Legend, ArcElement, Filler, RadialLinearScale
 );
 
 // ============================================
-// CONFIGURACIÓN
+// DATOS DEMO COMPLETOS
 // ============================================
-const API_URL = 'http://localhost:5001/api';
-const WS_URL = 'ws://localhost:5002';
+const DATOS_DEMO = {
+  lotes: [
+    { id: 1, codigo: 'LOT-001', producto: 'Camiseta Premium Algodón', areaActual: 'Sublimado', estado: 'completado', prioridad: 'alta', cantidad: 250, progreso: 100, fechaInicio: '2026-05-12T06:30:00', resultadoInspeccion: 'APROBADO', tiempo_real: 45, cliente: 'Moda Sport SA' },
+    { id: 2, codigo: 'LOT-002', producto: 'Taza Cerámica 11oz', areaActual: 'Sublimado', estado: 'completado', prioridad: 'media', cantidad: 500, progreso: 100, fechaInicio: '2026-05-12T07:15:00', resultadoInspeccion: 'APROBADO', tiempo_real: 55, cliente: 'Regalos Express' },
+    { id: 3, codigo: 'LOT-003', producto: 'Lona Publicitaria 3x2m', areaActual: 'Plotter', estado: 'en_proceso', prioridad: 'alta', cantidad: 12, progreso: 65, fechaInicio: '2026-05-10T14:00:00', resultadoInspeccion: null, tiempo_real: 120, cliente: 'Eventos del Norte' },
+    { id: 4, codigo: 'LOT-004', producto: 'Gorra Trucker Bordada', areaActual: 'Diseño', estado: 'pendiente', prioridad: 'alta', cantidad: 320, progreso: 10, fechaInicio: '2026-05-09T08:00:00', resultadoInspeccion: null, tiempo_real: 0, cliente: 'Promociones MX' },
+    { id: 5, codigo: 'LOT-005', producto: 'Playera Dry-Fit Running', areaActual: 'Sublimado', estado: 'completado', prioridad: 'media', cantidad: 180, progreso: 100, fechaInicio: '2026-05-11T16:00:00', resultadoInspeccion: 'APROBADO', tiempo_real: 40, cliente: 'Deportes Total' },
+    { id: 6, codigo: 'LOT-006', producto: 'Mousepad Gaming 90x40', areaActual: 'Plotter', estado: 'en_proceso', prioridad: 'baja', cantidad: 750, progreso: 45, fechaInicio: '2026-05-11T09:30:00', resultadoInspeccion: null, tiempo_real: 35, cliente: 'TechGear Inc' },
+    { id: 7, codigo: 'LOT-007', producto: 'Calendario Corporativo 2026', areaActual: 'Diseño', estado: 'completado', prioridad: 'media', cantidad: 200, progreso: 100, fechaInicio: '2026-05-11T11:00:00', resultadoInspeccion: 'APROBADO', tiempo_real: 50, cliente: 'Corporativo Global' },
+    { id: 8, codigo: 'LOT-008', producto: 'Termo Acero 750ml', areaActual: 'Sublimado', estado: 'pendiente', prioridad: 'alta', cantidad: 430, progreso: 0, fechaInicio: '2026-05-10T06:00:00', resultadoInspeccion: null, tiempo_real: 0, cliente: 'Brindes Empresariales' },
+    { id: 9, codigo: 'LOT-009', producto: 'Bandera Nacional 150x90', areaActual: 'Plotter', estado: 'completado', prioridad: 'baja', cantidad: 95, progreso: 100, fechaInicio: '2026-05-11T13:00:00', resultadoInspeccion: 'RECHAZADO', tiempo_real: 70, cliente: 'Gobierno Municipal' },
+    { id: 10, codigo: 'LOT-010', producto: 'Puzzle Personalizado 1000pz', areaActual: 'Plotter', estado: 'en_proceso', prioridad: 'media', cantidad: 310, progreso: 55, fechaInicio: '2026-05-10T10:00:00', resultadoInspeccion: null, tiempo_real: 60, cliente: 'Juguetes Didácticos' },
+    { id: 11, codigo: 'LOT-011', producto: 'Cojín Decorativo 45x45', areaActual: 'Sublimado', estado: 'pendiente', prioridad: 'alta', cantidad: 165, progreso: 0, fechaInicio: '2026-05-09T15:00:00', resultadoInspeccion: null, tiempo_real: 0, cliente: 'Home Decor SA' },
+    { id: 12, codigo: 'LOT-012', producto: 'Delantal Chef Profesional', areaActual: 'Diseño', estado: 'en_proceso', prioridad: 'media', cantidad: 280, progreso: 35, fechaInicio: '2026-05-11T07:30:00', resultadoInspeccion: 'APROBADO', tiempo_real: 25, cliente: 'Restaurantes Unidos' },
+    { id: 13, codigo: 'LOT-013', producto: 'Vaso Cervecero 500ml', areaActual: 'Sublimado', estado: 'completado', prioridad: 'alta', cantidad: 600, progreso: 100, fechaInicio: '2026-05-12T05:00:00', resultadoInspeccion: 'APROBADO', tiempo_real: 38, cliente: 'Cervecería Artesanal' },
+    { id: 14, codigo: 'LOT-014', producto: 'Vinil Adhesivo Corte', areaActual: 'Plotter', estado: 'en_proceso', prioridad: 'media', cantidad: 1500, progreso: 70, fechaInicio: '2026-05-11T14:30:00', resultadoInspeccion: null, tiempo_real: 45, cliente: 'Señalética Vial' },
+    { id: 15, codigo: 'LOT-015', producto: 'Almohada Memory Foam', areaActual: 'Diseño', estado: 'pendiente', prioridad: 'baja', cantidad: 88, progreso: 5, fechaInicio: '2026-05-12T08:00:00', resultadoInspeccion: null, tiempo_real: 0, cliente: 'Descanso Total' },
+  ],
+  maquinas: [
+    { id: 1, codigo: 'SUB-01', nombre: 'Sublimadora HP Stitch S1000', estado: 'disponible', eficiencia: 94, velocidad: 1850, lote_actual: null, tipo: 'sublimado' },
+    { id: 2, codigo: 'SUB-02', nombre: 'Sublimadora HP Stitch S500', estado: 'ocupada', eficiencia: 87, velocidad: 1720, lote_actual: 'LOT-001', tipo: 'sublimado' },
+    { id: 3, codigo: 'PLT-01', nombre: 'Plotter HP Latex 365', estado: 'disponible', eficiencia: 91, velocidad: 1250, lote_actual: null, tipo: 'plotter' },
+    { id: 4, codigo: 'PLT-02', nombre: 'Plotter HP Latex 315', estado: 'ocupada', eficiencia: 78, velocidad: 1180, lote_actual: 'LOT-003', tipo: 'plotter' },
+    { id: 5, codigo: 'PLT-03', nombre: 'Plotter Epson SureColor S80', estado: 'disponible', eficiencia: 96, velocidad: 1320, lote_actual: null, tipo: 'plotter' },
+    { id: 6, codigo: 'SUB-03', nombre: 'Sublimadora Epson F570', estado: 'ocupada', eficiencia: 82, velocidad: 1650, lote_actual: 'LOT-005', tipo: 'sublimado' },
+    { id: 7, codigo: 'PLT-04', nombre: 'Plotter Roland TrueVIS VG3', estado: 'disponible', eficiencia: 88, velocidad: 1150, lote_actual: null, tipo: 'plotter' },
+    { id: 8, codigo: 'SUB-04', nombre: 'Sublimadora Roland Texart RT-640', estado: 'disponible', eficiencia: 89, velocidad: 1780, lote_actual: null, tipo: 'sublimado' },
+  ]
+};
 
 const Dashboard = () => {
-  // Estados principales
+  // Estados
   const [tiempoReal, setTiempoReal] = useState(new Date());
   const [periodo, setPeriodo] = useState('semana');
-  const [showScrollTop, setShowScrollTop] = useState(false);
   const [modoOscuro, setModoOscuro] = useState(false);
   const [showNotificaciones, setShowNotificaciones] = useState(false);
-  const [conectado, setConectado] = useState(false);
   const [ultimoMovimiento, setUltimoMovimiento] = useState(null);
   const [loading, setLoading] = useState(true);
   const [animatedValues, setAnimatedValues] = useState({});
   const [graficaExpandida, setGraficaExpandida] = useState(null);
-  const [modalAbierto, setModalAbierto] = useState(false);
-  
-  // Datos desde la BD
-  const [lotes, setLotes] = useState([]);
-  const [areas, setAreas] = useState([]);
-  const [maquinas, setMaquinas] = useState([]);
-  const [lotesRecientes, setLotesRecientes] = useState([]);
-  const [alertas, setAlertas] = useState([]);
-  
-  // Datos para gráficas
-  const [produccionPorHora, setProduccionPorHora] = useState([]);
-  const [produccionPorDia, setProduccionPorDia] = useState([]);
-  const [lotesPorArea, setLotesPorArea] = useState([]);
-  
-  // Métricas calculadas
-  const [metricas, setMetricas] = useState({
-    produccion: { hoy: 0, semana: 0, mes: 0, total: 0, meta: 500, progreso: 0, tendencia: '+0%' },
-    calidad: { indice: 0, aprobados: 0, rechazados: 0, inspeccionados: 0, tendencia: '+0%' },
-    eficiencia: { global: 0, tiempoPromedio: 0, tendencia: '+0%' },
-    lotes: { activos: 0, completados: 0, pendientes: 0, criticos: 0, retrasados: 0, tasaFinalizacion: 0, piezasAtrasadas: 0, piezasTotales: 0 }
-  });
 
-  const wsRef = useRef(null);
   const mainContentRef = useRef(null);
+
+  // ============================================
+  // MÉTRICAS CALCULADAS
+  // ============================================
+  const metricas = useMemo(() => {
+    const ahora = new Date();
+    const lotes = DATOS_DEMO.lotes;
+    
+    const produccionTotal = lotes.reduce((acc, l) => acc + l.cantidad, 0);
+    const produccionHoy = lotes
+      .filter(l => new Date(l.fechaInicio).toDateString() === ahora.toDateString())
+      .reduce((acc, l) => acc + l.cantidad, 0);
+    const produccionSemana = lotes
+      .filter(l => (ahora - new Date(l.fechaInicio)) / 86400000 <= 7)
+      .reduce((acc, l) => acc + l.cantidad, 0);
+
+    const lotesActivos = lotes.filter(l => l.estado !== 'completado').length;
+    const lotesCompletados = lotes.filter(l => l.estado === 'completado').length;
+    const lotesPendientes = lotes.filter(l => l.estado === 'pendiente').length;
+    const lotesCriticos = lotes.filter(l => l.prioridad === 'alta' && l.estado !== 'completado').length;
+
+    const lotesRetrasados = lotes.filter(l => {
+      if (l.estado === 'completado') return false;
+      return (ahora - new Date(l.fechaInicio)) / 3600000 > 36;
+    });
+    const piezasAtrasadas = lotesRetrasados.reduce((acc, l) => acc + l.cantidad, 0);
+
+    const lotesInspeccionados = lotes.filter(l => l.resultadoInspeccion).length;
+    const lotesAprobados = lotes.filter(l => l.resultadoInspeccion === 'APROBADO').length;
+    const indiceCalidad = lotesInspeccionados > 0 ? Math.round((lotesAprobados / lotesInspeccionados) * 100) : 92;
+
+    const tiempoTotal = lotes.filter(l => l.estado === 'completado').reduce((acc, l) => acc + l.tiempo_real, 0);
+    const tiempoPromedio = lotesCompletados > 0 ? Math.round(tiempoTotal / lotesCompletados) : 45;
+    const eficienciaGlobal = (lotesCompletados + lotesActivos) > 0
+      ? Math.round((lotesCompletados / (lotesCompletados + lotesActivos)) * 100)
+      : 67;
+    const tasaFinalizacion = eficienciaGlobal;
+
+    return {
+      produccion: { hoy: produccionHoy, semana: produccionSemana, total: produccionTotal, progreso: Math.min(100, Math.round((produccionHoy / 500) * 100)) },
+      calidad: { indice: indiceCalidad, aprobados: lotesAprobados, inspeccionados: lotesInspeccionados },
+      eficiencia: { global: eficienciaGlobal, tiempoPromedio },
+      lotes: { activos: lotesActivos, completados: lotesCompletados, pendientes: lotesPendientes, criticos: lotesCriticos, retrasados: lotesRetrasados.length, tasaFinalizacion, piezasAtrasadas, piezasTotales: produccionTotal }
+    };
+  }, []);
 
   // ============================================
   // ANIMACIÓN DE NÚMEROS
   // ============================================
-  const animateNumber = (key, start, end, duration = 1500) => {
-    if (start === end) {
-      setAnimatedValues(prev => ({ ...prev, [key]: end }));
-      return;
-    }
-    const startTime = performance.now();
-    const animate = (currentTime) => {
-      const elapsed = currentTime - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const easeOut = 1 - Math.pow(1 - progress, 3);
-      const current = Math.floor(start + (end - start) * easeOut);
-      setAnimatedValues(prev => ({ ...prev, [key]: current }));
-      if (progress < 1) requestAnimationFrame(animate);
-    };
-    requestAnimationFrame(animate);
-  };
-
-  // ============================================
-  // ABRIR GRÁFICA EXPANDIDA
-  // ============================================
-  const abrirGraficaExpandida = (tipo) => {
-    setGraficaExpandida(tipo);
-    setModalAbierto(true);
-    document.body.style.overflow = 'hidden';
-  };
-
-  const cerrarGraficaExpandida = () => {
-    setModalAbierto(false);
-    setGraficaExpandida(null);
-    document.body.style.overflow = 'auto';
-  };
-
-  // ============================================
-  // CALCULAR HORAS DESDE FECHA
-  // ============================================
-  const calcularHorasDesde = (fechaInicio) => {
-    if (!fechaInicio) return 0;
-    const inicio = new Date(fechaInicio);
-    const ahora = new Date();
-    return Math.floor((ahora - inicio) / (1000 * 60 * 60));
-  };
-
-  // ============================================
-  // CARGAR DATOS DESDE LA BD
-  // ============================================
-  const cargarDatos = useCallback(async () => {
-    setLoading(true);
-    try {
-      // Cargar lotes
-      const lotesRes = await fetch(`${API_URL}/lotes`);
-      let lotesData = await lotesRes.json();
-      
-      // Asegurar que es un array
-      if (!Array.isArray(lotesData)) lotesData = [];
-      setLotes(lotesData);
-      
-      console.log('📊 LOTES CARGADOS:', lotesData.length);
-      console.log('📊 PRIMER LOTE:', lotesData[0]);
-      
-      // Cargar áreas
-      const areasRes = await fetch(`${API_URL}/areas`);
-      const areasData = await areasRes.json();
-      setAreas(areasData);
-      
-      // Cargar máquinas
-      const [sublimadoRes, plotterRes] = await Promise.all([
-        fetch(`${API_URL}/sublimado/maquinas`).catch(() => ({ json: () => [] })),
-        fetch(`${API_URL}/plotter/maquinas`).catch(() => ({ json: () => [] }))
-      ]);
-      const sublimado = await sublimadoRes.json();
-      const plotter = await plotterRes.json();
-      const todasMaquinas = [...(sublimado || []), ...(plotter || [])];
-      setMaquinas(todasMaquinas);
-      
-      // ============================================
-      // CÁLCULOS DE MÉTRICAS - CORREGIDOS
-      // ============================================
-      
-      const hoyInicio = new Date();
-      hoyInicio.setHours(0, 0, 0, 0);
-      
-      const hace7Dias = new Date();
-      hace7Dias.setDate(hace7Dias.getDate() - 7);
-      hace7Dias.setHours(0, 0, 0, 0);
-      
-      const hace30Dias = new Date();
-      hace30Dias.setDate(hace30Dias.getDate() - 30);
-      hace30Dias.setHours(0, 0, 0, 0);
-      
-      // 🔥 PRODUCCIÓN TOTAL - SUMA DE TODAS LAS CANTIDADES
-      const produccionTotal = lotesData.reduce((acc, l) => acc + (Number(l.cantidad) || 0), 0);
-      
-      // Producción de hoy
-      const produccionHoy = lotesData.filter(l => {
-        if (!l.fechaInicio) return false;
-        const fechaLote = new Date(l.fechaInicio);
-        return fechaLote >= hoyInicio;
-      }).reduce((acc, l) => acc + (Number(l.cantidad) || 0), 0);
-      
-      // Producción de la semana
-      const produccionSemana = lotesData.filter(l => {
-        if (!l.fechaInicio) return false;
-        const fechaLote = new Date(l.fechaInicio);
-        return fechaLote >= hace7Dias;
-      }).reduce((acc, l) => acc + (Number(l.cantidad) || 0), 0);
-      
-      // Producción del mes
-      const produccionMes = lotesData.filter(l => {
-        if (!l.fechaInicio) return false;
-        const fechaLote = new Date(l.fechaInicio);
-        return fechaLote >= hace30Dias;
-      }).reduce((acc, l) => acc + (Number(l.cantidad) || 0), 0);
-      
-      console.log('📊 PRODUCCIÓN TOTAL:', produccionTotal);
-      console.log('📊 PRODUCCIÓN HOY:', produccionHoy);
-      console.log('📊 PRODUCCIÓN SEMANA:', produccionSemana);
-      console.log('📊 PRODUCCIÓN MES:', produccionMes);
-      
-      // Métricas de lotes
-      const lotesActivos = lotesData.filter(l => l.estado !== 'completado').length;
-      const lotesCompletados = lotesData.filter(l => l.estado === 'completado').length;
-      const lotesPendientes = lotesData.filter(l => l.estado === 'pendiente').length;
-      const lotesCriticos = lotesData.filter(l => l.prioridad === 'alta' && l.estado !== 'completado').length;
-      const tasaFinalizacion = (lotesCompletados + lotesActivos) > 0 ? Math.round((lotesCompletados / (lotesCompletados + lotesActivos)) * 100) : 0;
-      
-      // LOTES RETRASADOS (más de 36 horas)
-      const lotesRetrasados = lotesData.filter(l => {
-        if (l.estado === 'completado') return false;
-        const horas = calcularHorasDesde(l.fechaInicio);
-        return horas > 36;
-      });
-      
-      // Piezas atrasadas totales
-      const piezasAtrasadas = lotesRetrasados.reduce((acc, l) => acc + (Number(l.cantidad) || 0), 0);
-      
-      // Piezas totales en producción
-      const piezasTotales = lotesData.reduce((acc, l) => acc + (Number(l.cantidad) || 0), 0);
-      
-      // Progreso de meta (meta diaria 500 unidades)
-      const progresoMeta = Math.min(100, Math.round((produccionHoy / 500) * 100));
-      const tendenciaProd = produccionHoy > (produccionSemana / 7) ? '+12%' : '+5%';
-      
-      // Métricas de calidad (simuladas si no hay datos reales)
-      const lotesInspeccionados = lotesData.filter(l => l.resultadoInspeccion).length;
-      const lotesAprobados = lotesData.filter(l => l.resultadoInspeccion === 'APROBADO').length;
-      const indiceCalidad = lotesInspeccionados > 0 ? Math.round((lotesAprobados / lotesInspeccionados) * 100) : 92;
-      const tendenciaCal = indiceCalidad > 90 ? '+2.3%' : '+1.2%';
-      
-      // Métricas de eficiencia
-      const tiempoTotal = lotesData.reduce((acc, l) => acc + (Number(l.tiempo_real) || 0), 0);
-      const tiempoPromedio = lotesCompletados > 0 ? Math.round(tiempoTotal / lotesCompletados) : 45;
-      const eficienciaGlobal = (lotesCompletados + lotesActivos) > 0 ? Math.round((lotesCompletados / (lotesCompletados + lotesActivos)) * 100) : 85;
-      const tendenciaEfi = '+5.1%';
-      
-      const nuevasMetricas = {
-        produccion: { 
-          hoy: produccionHoy, 
-          semana: produccionSemana, 
-          mes: produccionMes, 
-          total: produccionTotal, 
-          meta: 500, 
-          progreso: progresoMeta, 
-          tendencia: tendenciaProd 
-        },
-        calidad: { 
-          indice: indiceCalidad, 
-          aprobados: lotesAprobados, 
-          rechazados: lotesInspeccionados - lotesAprobados, 
-          inspeccionados: lotesInspeccionados, 
-          tendencia: tendenciaCal 
-        },
-        eficiencia: { 
-          global: eficienciaGlobal, 
-          tiempoPromedio: tiempoPromedio, 
-          tendencia: tendenciaEfi 
-        },
-        lotes: { 
-          activos: lotesActivos, 
-          completados: lotesCompletados, 
-          pendientes: lotesPendientes, 
-          criticos: lotesCriticos, 
-          retrasados: lotesRetrasados.length,
-          piezasAtrasadas: piezasAtrasadas,
-          piezasTotales: piezasTotales,
-          tasaFinalizacion: tasaFinalizacion 
-        }
+  useEffect(() => {
+    if (!loading) {
+      const animar = (key, end, dur = 1500) => {
+        const start = performance.now();
+        const step = (t) => {
+          const p = Math.min((t - start) / dur, 1);
+          setAnimatedValues(prev => ({ ...prev, [key]: Math.floor(end * (1 - Math.pow(1 - p, 3))) }));
+          if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
       };
-      
-      setMetricas(nuevasMetricas);
-      
-      // Animar números
-      animateNumber('produccion', 0, produccionHoy, 1500);
-      animateNumber('produccionTotal', 0, produccionTotal, 1500);
-      animateNumber('calidad', 0, indiceCalidad, 1500);
-      animateNumber('eficiencia', 0, eficienciaGlobal, 1500);
-      animateNumber('lotes', 0, lotesActivos, 1500);
-      animateNumber('retrasados', 0, lotesRetrasados.length, 1500);
-      animateNumber('piezasAtrasadas', 0, piezasAtrasadas, 1500);
-      
-      // ============================================
-      // DATOS PARA GRÁFICAS
-      // ============================================
-      
-      // Producción por área
-      const areasActivas = [...new Set(lotesData.map(l => l.areaActual).filter(Boolean))];
-      const prodPorArea = areasActivas.map(area => ({
-        area: area,
-        cantidad: lotesData.filter(l => l.areaActual === area).length,
-        color: '#3b82f6'
-      }));
-      setLotesPorArea(prodPorArea.length > 0 ? prodPorArea : [
-        { area: 'Sublimado', cantidad: 5, color: '#3b82f6' },
-        { area: 'Plotter', cantidad: 3, color: '#10b981' },
-        { area: 'Diseño', cantidad: 2, color: '#f59e0b' }
-      ]);
-      
-      // Producción por hora (últimas 12 horas)
-      const horas = Array.from({ length: 12 }, (_, i) => {
-        const hora = `${String(i + 6).padStart(2, '0')}:00`;
-        const cantidad = lotesData.filter(l => {
-          if (!l.fechaInicio) return false;
-          const fecha = new Date(l.fechaInicio);
-          return fecha.getHours() === i + 6;
-        }).length;
-        return { hora, cantidad, meta: 8 };
-      });
-      setProduccionPorHora(horas);
-      
-      // Producción por día
-      const diasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-      const prodSemana = diasSemana.map((dia, idx) => {
-        const cantidad = lotesData.filter(l => {
-          if (!l.fechaInicio) return false;
-          const fecha = new Date(l.fechaInicio);
-          return fecha.getDay() === idx + 1;
-        }).length;
-        return { dia, cantidad, meta: 25 };
-      });
-      setProduccionPorDia(prodSemana);
-      
-      // Lotes recientes
-      const ultimosLotes = lotesData
-        .sort((a, b) => new Date(b.fechaInicio) - new Date(a.fechaInicio))
-        .slice(0, 6)
-        .map(l => ({
-          id: l.codigo,
-          producto: l.producto || 'Producto',
-          estado: l.estado,
-          progreso: l.progreso || 0,
-          area: l.areaActual,
-          cantidad: Number(l.cantidad) || 0,
-          horasAtraso: l.estado !== 'completado' ? calcularHorasDesde(l.fechaInicio) : 0
-        }));
-      setLotesRecientes(ultimosLotes);
-      
-      // Alertas
-      const nuevasAlertas = [];
-      if (lotesRetrasados.length > 0) {
-        nuevasAlertas.push({ 
-          id: Date.now(), 
-          mensaje: `${lotesRetrasados.length} lote(s) con retraso > 36 horas (${piezasAtrasadas.toLocaleString()} piezas)`, 
-          tipo: 'critica' 
-        });
-      }
-      if (lotesCriticos > 0) {
-        nuevasAlertas.push({ 
-          id: Date.now() + 1, 
-          mensaje: `${lotesCriticos} lote(s) de alta prioridad pendientes`, 
-          tipo: 'warning' 
-        });
-      }
-      if (indiceCalidad > 95) {
-        nuevasAlertas.push({ 
-          id: Date.now() + 2, 
-          mensaje: `Calidad excelente: ${indiceCalidad}% de aprobación`, 
-          tipo: 'success' 
-        });
-      }
-      setAlertas(nuevasAlertas);
-      
-    } catch (error) {
-      console.error('Error cargando datos:', error);
-    } finally {
-      setLoading(false);
+      animar('produccionTotal', metricas.produccion.total, 1800);
+      animar('produccionHoy', metricas.produccion.hoy, 1500);
+      animar('calidad', metricas.calidad.indice, 1600);
+      animar('eficiencia', metricas.eficiencia.global, 1400);
+      animar('lotes', metricas.lotes.activos, 1200);
+      animar('retrasados', metricas.lotes.retrasados, 1300);
+      animar('piezasAtrasadas', metricas.lotes.piezasAtrasadas, 1500);
     }
+  }, [loading, metricas]);
+
+  // ============================================
+  // EFECTOS INICIALES
+  // ============================================
+  useEffect(() => {
+    const t = setTimeout(() => setLoading(false), 1000);
+    return () => clearTimeout(t);
   }, []);
 
-  // ============================================
-  // WEBSOCKET
-  // ============================================
   useEffect(() => {
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
-    
-    ws.onopen = () => setConectado(true);
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'MOVIMIENTO_LOTE' || data.type === 'NUEVO_LOTE' || data.type === 'LOTE_FINALIZADO') {
-          cargarDatos();
-          setUltimoMovimiento({ lote: data.data?.lote, area: data.data?.hacia || data.data?.destino });
-          setTimeout(() => setUltimoMovimiento(null), 3000);
-        }
-      } catch (error) {}
-    };
-    ws.onerror = () => setConectado(false);
-    ws.onclose = () => setConectado(false);
-    return () => ws.close();
-    }, []);
-
-  // ============================================
-  // EFECTOS
-  // ============================================
-  useEffect(() => {
-    cargarDatos();
-    const interval = setInterval(cargarDatos, 30000);
     const reloj = setInterval(() => setTiempoReal(new Date()), 1000);
-    return () => {
-      clearInterval(interval);
-      clearInterval(reloj);
-    };
-    }, []);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      if (mainContentRef.current) {
-        setShowScrollTop(mainContentRef.current.scrollTop > 400);
-      }
-    };
-    const currentRef = mainContentRef.current;
-    if (currentRef) currentRef.addEventListener('scroll', handleScroll);
-    return () => { if (currentRef) currentRef.removeEventListener('scroll', handleScroll); };
+    return () => clearInterval(reloj);
   }, []);
 
   useEffect(() => {
-    const modo = localStorage.getItem('modoOscuroDashboard') === 'true';
-    setModoOscuro(modo);
+    const interval = setInterval(() => {
+      const lote = DATOS_DEMO.lotes[Math.floor(Math.random() * DATOS_DEMO.lotes.length)];
+      const areas = ['Sublimado', 'Plotter', 'Diseño', 'Calidad', 'Almacén'];
+      setUltimoMovimiento({ lote: lote.codigo, area: areas[Math.floor(Math.random() * areas.length)] });
+      setTimeout(() => setUltimoMovimiento(null), 3000);
+    }, 12000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    setModoOscuro(localStorage.getItem('modoOscuroDashboard') === 'true');
   }, []);
 
   useEffect(() => {
     localStorage.setItem('modoOscuroDashboard', modoOscuro);
+    document.documentElement.setAttribute('data-theme', modoOscuro ? 'dark' : 'light');
   }, [modoOscuro]);
 
   // ============================================
-  // CONFIGURACIÓN DE GRÁFICAS
+  // DATOS PARA GRÁFICAS
   // ============================================
-  const lineChartData = {
-    labels: produccionPorDia.map(d => d.dia),
-    datasets: [
-      {
-        label: 'Producción Real',
-        data: produccionPorDia.map(d => d.cantidad),
-        borderColor: '#3b82f6',
-        backgroundColor: 'rgba(59, 130, 246, 0.1)',
-        tension: 0.4,
-        fill: true,
-        pointBackgroundColor: '#3b82f6',
-        pointBorderColor: '#fff',
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        pointBorderWidth: 2,
-      },
-      {
-        label: 'Meta',
-        data: produccionPorDia.map(d => d.meta),
-        borderColor: '#f59e0b',
-        borderDash: [5, 5],
-        backgroundColor: 'transparent',
-        tension: 0.4,
-        pointRadius: 0,
-      }
-    ]
-  };
-
-  const barChartData = {
-    labels: produccionPorHora.map(h => h.hora),
-    datasets: [
-      {
-        label: 'Lotes Procesados',
-        data: produccionPorHora.map(h => h.cantidad),
-        backgroundColor: 'rgba(59, 130, 246, 0.8)',
-        borderRadius: 8,
-        barPercentage: 0.7,
-        categoryPercentage: 0.8,
-        hoverBackgroundColor: '#3b82f6',
-      },
-      {
-        label: 'Meta por Hora',
-        data: produccionPorHora.map(h => h.meta),
-        backgroundColor: 'rgba(245, 158, 11, 0.6)',
-        borderRadius: 8,
-        barPercentage: 0.7,
-        categoryPercentage: 0.8,
-      }
-    ]
-  };
-
-  const doughnutChartData = {
-    labels: lotesPorArea.map(a => a.area),
-    datasets: [
-      {
-        data: lotesPorArea.map(a => a.cantidad),
-        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16', '#f97316', '#6366f1'],
-        borderWidth: 0,
-        cutout: '65%',
-        hoverOffset: 10,
-      }
-    ]
-  };
-
-  const radarChartData = {
-    labels: ['Producción', 'Calidad', 'Eficiencia', 'Finalización', 'Cumplimiento'],
-    datasets: [
-      {
-        label: 'Rendimiento Actual',
+  const chartData = useMemo(() => ({
+    linea: {
+      labels: ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+      datasets: [
+        {
+          label: 'Producción',
+          data: [2450, 3180, 1920, 2850, 3600, 1580, 820],
+          borderColor: '#3b82f6',
+          backgroundColor: 'rgba(59,130,246,0.1)',
+          tension: 0.4, fill: true,
+          pointBackgroundColor: '#3b82f6',
+          pointBorderColor: '#fff',
+          pointRadius: 6,
+          pointHoverRadius: 9,
+          borderWidth: 3,
+        },
+        {
+          label: 'Meta',
+          data: [2000, 2000, 2000, 2000, 2000, 1500, 1000],
+          borderColor: '#f59e0b',
+          borderDash: [8, 4],
+          backgroundColor: 'transparent',
+          tension: 0.3, pointRadius: 0,
+          borderWidth: 2,
+        }
+      ]
+    },
+    barras: {
+      labels: ['06:00','07:00','08:00','09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00'],
+      datasets: [
+        {
+          label: 'Piezas',
+          data: [125, 280, 450, 620, 380, 510, 210, 340, 580, 490, 650, 180],
+          backgroundColor: [
+            'rgba(59,130,246,0.7)', 'rgba(59,130,246,0.75)', 'rgba(59,130,246,0.8)',
+            'rgba(16,185,129,0.7)', 'rgba(16,185,129,0.75)', 'rgba(16,185,129,0.8)',
+            'rgba(245,158,11,0.7)', 'rgba(245,158,11,0.75)', 'rgba(245,158,11,0.8)',
+            'rgba(139,92,246,0.7)', 'rgba(139,92,246,0.75)', 'rgba(139,92,246,0.8)',
+          ],
+          borderRadius: 10,
+          borderSkipped: false,
+        },
+        {
+          label: 'Meta',
+          data: [150, 150, 200, 200, 200, 200, 150, 150, 200, 200, 200, 150],
+          backgroundColor: 'rgba(239,68,68,0.4)',
+          borderRadius: 10,
+          borderSkipped: false,
+        }
+      ]
+    },
+    dona: {
+      labels: ['Sublimado', 'Plotter', 'Diseño'],
+      datasets: [{
         data: [
-          metricas.produccion.progreso,
-          metricas.calidad.indice,
-          metricas.eficiencia.global,
-          metricas.lotes.tasaFinalizacion,
-          Math.round((metricas.lotes.completados / Math.max(metricas.lotes.activos + metricas.lotes.completados, 1)) * 100)
+          DATOS_DEMO.lotes.filter(l => l.areaActual === 'Sublimado').length,
+          DATOS_DEMO.lotes.filter(l => l.areaActual === 'Plotter').length,
+          DATOS_DEMO.lotes.filter(l => l.areaActual === 'Diseño').length,
         ],
-        backgroundColor: 'rgba(59, 130, 246, 0.2)',
-        borderColor: '#3b82f6',
-        borderWidth: 2,
-        pointBackgroundColor: '#3b82f6',
-        pointBorderColor: '#fff',
-        pointRadius: 4,
-        pointHoverRadius: 6,
-      },
-      {
-        label: 'Meta',
-        data: [85, 95, 90, 85, 90],
-        backgroundColor: 'rgba(245, 158, 11, 0.1)',
-        borderColor: '#f59e0b',
-        borderWidth: 2,
-        borderDash: [5, 5],
-        pointRadius: 0,
-      }
-    ]
-  };
-
-  const lineOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
-      tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(0,0,0,0.8)', titleColor: '#fff', bodyColor: '#ddd' }
+        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b'],
+        borderWidth: 3,
+        borderColor: modoOscuro ? '#1e293b' : '#ffffff',
+        hoverBorderColor: '#6366f1',
+        cutout: '60%',
+      }]
     },
-    scales: {
-      y: { beginAtZero: true, grid: { color: modoOscuro ? '#2d2d44' : '#e2e8f0' }, title: { display: true, text: 'Unidades', font: { size: 11 } } },
-      x: { grid: { display: false }, title: { display: true, text: 'Día', font: { size: 11 } } }
-    },
-    animation: { duration: 1000, easing: 'easeInOutQuart' }
-  };
-
-  const barOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { position: 'top', labels: { font: { size: 11 } } },
-      tooltip: { mode: 'index', intersect: false }
-    },
-    scales: {
-      y: { beginAtZero: true, grid: { color: modoOscuro ? '#2d2d44' : '#e2e8f0' }, title: { display: true, text: 'Cantidad', font: { size: 11 } } },
-      x: { grid: { display: false }, title: { display: true, text: 'Hora', font: { size: 11 } } }
-    },
-    animation: { duration: 1000, easing: 'easeInOutQuart' }
-  };
-
-  const doughnutOptions = {
-    plugins: {
-      legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 }, usePointStyle: true } },
-      tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${ctx.raw} lotes` } }
-    },
-    maintainAspectRatio: false,
-    cutout: '65%',
-    animation: { animateRotate: true, duration: 1000 }
-  };
-
-  const radarOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { position: 'top', labels: { font: { size: 11 } } },
-      tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${ctx.raw}%` } }
-    },
-    scales: { r: { beginAtZero: true, max: 100, ticks: { stepSize: 20, backdropColor: 'transparent' } } },
-    animation: { duration: 1000, easing: 'easeInOutQuart' }
-  };
+    radar: {
+      labels: ['Producción', 'Calidad', 'Eficiencia', 'Entrega', 'Cumplimiento'],
+      datasets: [
+        {
+          label: 'Actual',
+          data: [metricas.produccion.progreso, metricas.calidad.indice, metricas.eficiencia.global, metricas.lotes.tasaFinalizacion, 88],
+          backgroundColor: 'rgba(59,130,246,0.2)',
+          borderColor: '#3b82f6',
+          borderWidth: 3,
+          pointBackgroundColor: '#3b82f6',
+          pointBorderColor: '#fff',
+          pointRadius: 6,
+          pointHoverRadius: 9,
+        },
+        {
+          label: 'Meta',
+          data: [85, 95, 90, 85, 90],
+          backgroundColor: 'rgba(245,158,11,0.08)',
+          borderColor: '#f59e0b',
+          borderWidth: 2,
+          borderDash: [6, 4],
+          pointRadius: 0,
+        }
+      ]
+    }
+  }), [metricas, modoOscuro]);
 
   // ============================================
-  // RENDER
+  // OPCIONES DE GRÁFICAS
+  // ============================================
+  const chartOptions = useMemo(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: {
+        position: 'top',
+        labels: {
+          usePointStyle: true,
+          pointStyleWidth: 12,
+          padding: 25,
+          font: { size: 12, family: "'Inter', sans-serif" },
+          color: modoOscuro ? '#cbd5e1' : '#475569'
+        }
+      },
+      tooltip: {
+        backgroundColor: modoOscuro ? '#1e293b' : '#0f172a',
+        titleColor: '#f1f5f9',
+        bodyColor: '#cbd5e1',
+        padding: 14,
+        cornerRadius: 10,
+        displayColors: true,
+        boxPadding: 6,
+      }
+    },
+    scales: {
+      y: {
+        beginAtZero: true,
+        grid: { color: modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)' },
+        ticks: { color: modoOscuro ? '#94a3b8' : '#64748b', font: { size: 11 } }
+      },
+      x: {
+        grid: { display: false },
+        ticks: { color: modoOscuro ? '#94a3b8' : '#64748b', font: { size: 11 } }
+      }
+    },
+    animation: { duration: 1500, easing: 'easeInOutQuart' }
+  }), [modoOscuro]);
+
+  const donaOptions = useMemo(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    cutout: '60%',
+    plugins: {
+      legend: {
+        position: 'bottom',
+        labels: {
+          usePointStyle: true,
+          pointStyleWidth: 12,
+          padding: 20,
+          font: { size: 12 },
+          color: modoOscuro ? '#cbd5e1' : '#475569'
+        }
+      },
+      tooltip: {
+        callbacks: {
+          label: (ctx) => ` ${ctx.label}: ${ctx.raw} lotes (${Math.round((ctx.raw / DATOS_DEMO.lotes.length) * 100)}%)`
+        }
+      }
+    },
+    animation: { animateRotate: true, duration: 1500 }
+  }), [modoOscuro]);
+
+  const radarOptions = useMemo(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        position: 'top',
+        labels: {
+          usePointStyle: true,
+          padding: 20,
+          font: { size: 12 },
+          color: modoOscuro ? '#cbd5e1' : '#475569'
+        }
+      }
+    },
+    scales: {
+      r: {
+        beginAtZero: true,
+        max: 100,
+        ticks: { stepSize: 20, showLabelBackdrop: false, color: modoOscuro ? '#94a3b8' : '#64748b' },
+        grid: { color: modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)' },
+        pointLabels: { font: { size: 12 }, color: modoOscuro ? '#cbd5e1' : '#475569' }
+      }
+    }
+  }), [modoOscuro]);
+
+  // ============================================
+  // LOTES RECIENTES
+  // ============================================
+  const lotesRecientes = useMemo(() => 
+    [...DATOS_DEMO.lotes]
+      .sort((a, b) => new Date(b.fechaInicio) - new Date(a.fechaInicio))
+      .map(l => ({
+        ...l,
+        horasAtraso: l.estado !== 'completado' 
+          ? Math.floor((new Date() - new Date(l.fechaInicio)) / 3600000) 
+          : 0
+      })),
+    []
+  );
+
+  // ============================================
+  // ALERTAS
+  // ============================================
+  const alertas = useMemo(() => [
+    metricas.lotes.retrasados > 0 && {
+      id: 1,
+      mensaje: `${metricas.lotes.retrasados} lotes con retraso > 36h (${metricas.lotes.piezasAtrasadas.toLocaleString()} piezas)`,
+      tipo: 'critica'
+    },
+    metricas.lotes.criticos > 0 && {
+      id: 2,
+      mensaje: `${metricas.lotes.criticos} lotes de alta prioridad pendientes`,
+      tipo: 'warning'
+    },
+    { id: 3, mensaje: `Índice de calidad: ${metricas.calidad.indice}%`, tipo: 'success' },
+  ].filter(Boolean), [metricas]);
+
+  // ============================================
+  // LOADING
   // ============================================
   if (loading) {
     return (
-      <div className="dashboard-loading">
+      <div style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'center',
+        justifyContent: 'center', height: '100vh', background: modoOscuro ? '#0f172a' : '#f8fafc',
+        fontFamily: "'Inter', sans-serif"
+      }}>
         <div className="loading-spinner"></div>
-        <p>Cargando Dashboard...</p>
+        <p style={{ color: '#94a3b8', marginTop: '20px', fontSize: '16px' }}>
+          Cargando panel de control...
+        </p>
       </div>
     );
   }
 
+  // ============================================
+  // RENDER
+  // ============================================
   return (
-    <div className={`dashboard-ultra ${modoOscuro ? 'dark' : 'light'}`} ref={mainContentRef}>
-      
-      {/* Modal de Gráfica Expandida */}
-      {modalAbierto && graficaExpandida && (
-        <div className="modal-grafica" onClick={cerrarGraficaExpandida}>
-          <div className="modal-grafica-content" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-grafica-close" onClick={cerrarGraficaExpandida}>✕</button>
-            <div className="modal-grafica-header">
-              <h2>
-                {graficaExpandida === 'linea' && '📈 Tendencia de Producción - Vista Detallada'}
-                {graficaExpandida === 'barras' && '📊 Producción por Hora - Vista Detallada'}
-                {graficaExpandida === 'dona' && '🥧 Distribución por Área - Vista Detallada'}
-                {graficaExpandida === 'radar' && '🎯 Rendimiento General - Vista Detallada'}
-              </h2>
-            </div>
-            <div className="modal-grafica-body">
-              {graficaExpandida === 'linea' && <Line data={lineChartData} options={{ ...lineOptions, maintainAspectRatio: true }} />}
-              {graficaExpandida === 'barras' && <Bar data={barChartData} options={{ ...barOptions, maintainAspectRatio: true }} />}
-              {graficaExpandida === 'dona' && <Doughnut data={doughnutChartData} options={{ ...doughnutOptions, maintainAspectRatio: true }} />}
-              {graficaExpandida === 'radar' && <Radar data={radarChartData} options={{ ...radarOptions, maintainAspectRatio: true }} />}
-            </div>
-            <div className="modal-grafica-footer">
-              <button className="btn-cerrar" onClick={cerrarGraficaExpandida}>Cerrar</button>
-            </div>
-          </div>
-        </div>
-      )}
+    <div 
+      className={`dashboard-container ${modoOscuro ? 'dark' : 'light'}`}
+      ref={mainContentRef}
+      style={{
+        minHeight: '100vh',
+        background: modoOscuro 
+          ? 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' 
+          : 'linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)',
+        padding: '24px',
+        fontFamily: "'Inter', system-ui, sans-serif",
+        transition: 'all 0.3s ease'
+      }}
+    >
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', system-ui, sans-serif; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 24px; }
+        .kpi-card {
+          background: ${modoOscuro ? 'rgba(30,41,59,0.9)' : 'rgba(255,255,255,0.95)'};
+          backdrop-filter: blur(12px);
+          border-radius: 16px;
+          padding: 24px;
+          border: 1px solid ${modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)'};
+          transition: all 0.3s ease;
+          position: relative;
+          overflow: hidden;
+        }
+        .kpi-card::before {
+          content: '';
+          position: absolute;
+          top: 0;
+          left: 0;
+          right: 0;
+          height: 3px;
+          background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+        }
+        .kpi-card:hover { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(0,0,0,0.15); }
+        .kpi-label { font-size: 13px; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; margin-bottom: 12px; font-weight: 500; }
+        .kpi-value-container { display: flex; align-items: baseline; gap: 8px; margin-bottom: 16px; }
+        .kpi-number { font-size: 42px; font-weight: 800; color: ${modoOscuro ? '#f1f5f9' : '#0f172a'}; line-height: 1; }
+        .kpi-unit { font-size: 14px; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; font-weight: 500; }
+        .kpi-progress-bar {
+          height: 8px;
+          background: ${modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)'};
+          border-radius: 10px;
+          overflow: hidden;
+          margin-bottom: 12px;
+        }
+        .kpi-progress-fill {
+          height: 100%;
+          border-radius: 10px;
+          transition: width 1.5s ease;
+          background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+        }
+        .kpi-footer-info { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; }
+        
+        .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(450px, 1fr)); gap: 20px; margin-bottom: 24px; }
+        .chart-card {
+          background: ${modoOscuro ? 'rgba(30,41,59,0.9)' : 'rgba(255,255,255,0.95)'};
+          backdrop-filter: blur(12px);
+          border-radius: 16px;
+          padding: 24px;
+          border: 1px solid ${modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)'};
+          cursor: pointer;
+          transition: all 0.3s ease;
+        }
+        .chart-card:hover { box-shadow: 0 20px 40px rgba(0,0,0,0.15); transform: translateY(-2px); }
+        .chart-title { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: ${modoOscuro ? '#f1f5f9' : '#0f172a'}; display: flex; justify-content: space-between; align-items: center; }
+        .chart-subtitle { font-size: 12px; color: #94a3b8; margin-bottom: 16px; }
+        .chart-body { height: 320px; }
+        .chart-body-sm { height: 180px; }
+        
+        .tables-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(450px, 1fr)); gap: 20px; margin-bottom: 24px; }
+        .table-card {
+          background: ${modoOscuro ? 'rgba(30,41,59,0.9)' : 'rgba(255,255,255,0.95)'};
+          border-radius: 16px;
+          padding: 24px;
+          border: 1px solid ${modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)'};
+        }
+        .table-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: ${modoOscuro ? '#f1f5f9' : '#0f172a'}; }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { text-align: left; padding: 12px 10px; border-bottom: 2px solid ${modoOscuro ? '#334155' : '#e2e8f0'}; color: ${modoOscuro ? '#94a3b8' : '#64748b'}; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+        td { padding: 12px 10px; border-bottom: 1px solid ${modoOscuro ? '#1e293b' : '#f1f5f9'}; color: ${modoOscuro ? '#cbd5e1' : '#334155'}; }
+        tr.atrasado { background: ${modoOscuro ? 'rgba(239,68,68,0.1)' : 'rgba(254,226,226,0.5)'}; }
+        
+        .badge {
+          display: inline-block;
+          padding: 4px 10px;
+          border-radius: 12px;
+          font-size: 11px;
+          font-weight: 600;
+        }
+        .badge-success { background: #d1fae5; color: #065f46; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-danger { background: #fee2e2; color: #991b1b; }
+        .badge-info { background: #dbeafe; color: #1e40af; }
+        
+        .progress-bar-mini {
+          height: 6px;
+          background: ${modoOscuro ? '#334155' : '#e2e8f0'};
+          border-radius: 10px;
+          overflow: hidden;
+          width: 80px;
+          display: inline-block;
+          vertical-align: middle;
+          margin-right: 8px;
+        }
+        .progress-bar-fill {
+          height: 100%;
+          border-radius: 10px;
+          transition: width 0.5s ease;
+        }
+        
+        .machines-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+        .machine-mini-card {
+          background: ${modoOscuro ? 'rgba(51,65,85,0.3)' : 'rgba(248,250,252,0.8)'};
+          border-radius: 12px;
+          padding: 14px;
+          border: 1px solid ${modoOscuro ? 'rgba(51,65,85,0.5)' : 'rgba(226,232,240,0.8)'};
+        }
+        .machine-mini-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .machine-mini-dot {
+          width: 8px; height: 8px; border-radius: 50%;
+          display: inline-block;
+        }
+        .machine-mini-dot.disponible { background: #10b981; box-shadow: 0 0 8px rgba(16,185,129,0.5); }
+        .machine-mini-dot.ocupada { background: #f59e0b; box-shadow: 0 0 8px rgba(245,158,11,0.5); }
+        
+        @media (max-width: 768px) {
+          .charts-grid, .tables-grid { grid-template-columns: 1fr; }
+          .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+          .kpi-number { font-size: 32px; }
+        }
+      `}</style>
 
-      {/* Header */}
-      <header className="dashboard-header">
-        <div className="header-glow"></div>
-        <div className="header-content">
-          <div className="header-left">
-            <div className="logo">
-              <div className="logo-icon">🏭</div>
-              <div className="logo-text">
-                <h1>TEGRA PRODUCTION</h1>
-                <span>Centro de Control Inteligente</span>
-              </div>
-            </div>
-            <div className="datetime">
-              <span className="date">{tiempoReal.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase())}</span>
-              <span className="time">{tiempoReal.toLocaleTimeString('es-ES')}</span>
-            </div>
-          </div>
-          <div className="header-right">
-            <div className={`connection-badge ${conectado ? 'online' : 'offline'}`}>
-              <span className="dot"></span>
-              <span>{conectado ? 'TIEMPO REAL' : 'OFFLINE'}</span>
-            </div>
-            <div className="period-selector">
-              {['dia', 'semana', 'mes'].map(p => (
-                <button key={p} className={`period-btn ${periodo === p ? 'active' : ''}`} onClick={() => setPeriodo(p)}>
-                  {p === 'dia' ? 'Hoy' : p === 'semana' ? 'Semana' : 'Mes'}
-                </button>
-              ))}
-            </div>
-            <button className="theme-btn" onClick={() => setModoOscuro(!modoOscuro)}>
-              {modoOscuro ? '☀️' : '🌙'}
-            </button>
-            <div className="notifications-wrapper">
-              <button className="notifications-btn" onClick={() => setShowNotificaciones(!showNotificaciones)}>
-                🔔
-                {alertas.length > 0 && <span className="badge">{alertas.length}</span>}
+      {/* HEADER */}
+      <div style={{
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        flexWrap: 'wrap', gap: '16px', marginBottom: '24px'
+      }}>
+        <div>
+          <h1 style={{ fontSize: '28px', fontWeight: 800, color: modoOscuro ? '#f1f5f9' : '#0f172a', marginBottom: '4px' }}>
+            🏭 TEGRA PRODUCTION
+          </h1>
+          <p style={{ color: '#94a3b8', fontSize: '14px' }}>
+            Panel de Control · {tiempoReal.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase())}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {/* Selector de período */}
+          <div style={{ display: 'flex', gap: '4px', background: modoOscuro ? '#1e293b' : '#e2e8f0', borderRadius: '10px', padding: '4px' }}>
+            {['dia', 'semana', 'mes'].map(p => (
+              <button
+                key={p}
+                onClick={() => setPeriodo(p)}
+                style={{
+                  padding: '8px 16px', border: 'none', borderRadius: '8px',
+                  cursor: 'pointer', fontSize: '13px', fontWeight: 600,
+                  background: periodo === p ? '#3b82f6' : 'transparent',
+                  color: periodo === p ? 'white' : modoOscuro ? '#94a3b8' : '#64748b',
+                  transition: 'all 0.2s'
+                }}
+              >
+                {p === 'dia' ? 'Hoy' : p === 'semana' ? 'Semana' : 'Mes'}
               </button>
-              {showNotificaciones && (
-                <div className="notifications-menu">
-                  <div className="menu-header"><h4>Alertas del Sistema</h4><button onClick={() => setAlertas([])}>Limpiar</button></div>
-                  <div className="menu-list">
-                    {alertas.length === 0 ? <div className="empty">No hay alertas activas</div> : alertas.map(a => (
-                      <div key={a.id} className={`alert-item ${a.tipo}`}>
-                        <span>{a.tipo === 'critica' ? '🚨' : a.tipo === 'warning' ? '⚠️' : '✅'}</span>
-                        <div><span>{a.mensaje}</span></div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            ))}
+          </div>
+          {/* Reloj */}
+          <div style={{
+            fontSize: '20px', fontWeight: 700, fontFamily: 'monospace',
+            color: modoOscuro ? '#f1f5f9' : '#0f172a',
+            background: modoOscuro ? 'rgba(30,41,59,0.8)' : 'rgba(255,255,255,0.8)',
+            padding: '8px 16px', borderRadius: '10px'
+          }}>
+            {tiempoReal.toLocaleTimeString('es-ES')}
+          </div>
+          {/* Modo oscuro */}
+          <button
+            onClick={() => setModoOscuro(!modoOscuro)}
+            style={{
+              padding: '10px', border: 'none', borderRadius: '10px', cursor: 'pointer',
+              background: modoOscuro ? '#fbbf24' : '#1e293b',
+              color: modoOscuro ? '#0f172a' : '#fbbf24',
+              fontSize: '18px', transition: 'all 0.3s'
+            }}
+          >
+            {modoOscuro ? '☀️' : '🌙'}
+          </button>
+          {/* Notificaciones */}
+          <div style={{ position: 'relative' }}>
+            <button
+              onClick={() => setShowNotificaciones(!showNotificaciones)}
+              style={{
+                padding: '10px 14px', border: 'none', borderRadius: '10px', cursor: 'pointer',
+                background: modoOscuro ? '#1e293b' : '#fff', fontSize: '18px',
+                border: `1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}`
+              }}
+            >
+              🔔
+              {alertas.length > 0 && (
+                <span style={{
+                  position: 'absolute', top: '-4px', right: '-4px',
+                  background: '#ef4444', color: 'white', fontSize: '10px',
+                  width: '20px', height: '20px', borderRadius: '50%',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 700
+                }}>
+                  {alertas.length}
+                </span>
               )}
-            </div>
-            <div className="user-profile">
-              <div className="avatar"><span>AD</span><div className="status"></div></div>
-              <div><span>Administrador</span><span>Supervisor General</span></div>
-            </div>
+            </button>
+            {showNotificaciones && (
+              <div style={{
+                position: 'absolute', top: '100%', right: 0, zIndex: 100,
+                background: modoOscuro ? '#1e293b' : 'white', borderRadius: '12px',
+                padding: '16px', minWidth: '320px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+                border: `1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}`, marginTop: '8px'
+              }}>
+                <h4 style={{ marginBottom: '12px', color: modoOscuro ? '#f1f5f9' : '#0f172a' }}>Alertas del Sistema</h4>
+                {alertas.map(a => (
+                  <div key={a.id} style={{
+                    padding: '10px', marginBottom: '8px', borderRadius: '8px',
+                    background: a.tipo === 'critica' ? 'rgba(239,68,68,0.15)' : a.tipo === 'warning' ? 'rgba(245,158,11,0.15)' : 'rgba(16,185,129,0.15)',
+                    color: a.tipo === 'critica' ? '#ef4444' : a.tipo === 'warning' ? '#f59e0b' : '#10b981',
+                    fontSize: '13px'
+                  }}>
+                    {a.tipo === 'critica' ? '🚨 ' : a.tipo === 'warning' ? '⚠️ ' : '✅ '}
+                    {a.mensaje}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      </header>
+      </div>
 
-      {/* KPI Cards */}
+      {/* BANNER DEMO */}
+      <div style={{
+        background: 'linear-gradient(135deg, #667eea, #764ba2)',
+        color: 'white', padding: '10px 20px', borderRadius: '12px',
+        marginBottom: '24px', textAlign: 'center', fontWeight: 600,
+        display: 'flex', justifyContent: 'center', gap: '16px', flexWrap: 'wrap'
+      }}>
+        <span>🎯 MODO DEMOSTRACIÓN</span>
+        <span>·</span>
+        <span>{DATOS_DEMO.lotes.length} lotes</span>
+        <span>·</span>
+        <span>{metricas.produccion.total.toLocaleString()} piezas totales</span>
+        <span>·</span>
+        <span>{DATOS_DEMO.maquinas.length} máquinas</span>
+      </div>
+
+      {/* KPIs */}
       <div className="kpi-grid">
+        {/* Producción Total */}
         <div className="kpi-card">
-          <div className="kpi-glow"></div>
-          <div className="kpi-header">
-            <span>🏭</span>
-            <span>Producción Total</span>
-            <span className="kpi-trend">{metricas.produccion.tendencia}</span>
+          <div className="kpi-label">🏭 PRODUCCIÓN TOTAL</div>
+          <div className="kpi-value-container">
+            <span className="kpi-number">{(animatedValues.produccionTotal || 0).toLocaleString()}</span>
+            <span className="kpi-unit">piezas</span>
           </div>
-          <div className="kpi-value">
-            <span className="counter">{(animatedValues.produccionTotal || metricas.produccion.total).toLocaleString()}</span>
-            <span>unidades</span>
+          <div className="kpi-progress-bar">
+            <div className="kpi-progress-fill" style={{ width: `${Math.min(100, ((animatedValues.produccionTotal || 0) / 8000) * 100)}%` }}></div>
           </div>
-          <div className="kpi-footer">
-            <span>Hoy: {metricas.produccion.hoy.toLocaleString()}</span>
-            <span>Meta: {metricas.produccion.meta}</span>
-            <span>Semana: {metricas.produccion.semana.toLocaleString()}</span>
+          <div className="kpi-footer-info">
+            <span>📅 Hoy: {(animatedValues.produccionHoy || 0).toLocaleString()}</span>
+            <span>📊 Semana: {metricas.produccion.semana.toLocaleString()}</span>
+            <span style={{ color: '#10b981' }}>↑ 12%</span>
           </div>
         </div>
 
+        {/* Calidad */}
         <div className="kpi-card">
-          <div className="kpi-glow"></div>
-          <div className="kpi-header">
-            <span>✅</span>
-            <span>Calidad Total</span>
-            <span className="kpi-trend success">{metricas.calidad.tendencia}</span>
+          <div className="kpi-label">✅ ÍNDICE DE CALIDAD</div>
+          <div className="kpi-value-container">
+            <span className="kpi-number">{animatedValues.calidad || 0}%</span>
+            <span className="kpi-unit">aprobación</span>
           </div>
-          <div className="kpi-value">
-            <span className="counter">{animatedValues.calidad || metricas.calidad.indice}%</span>
-            <span>índice</span>
+          <div className="kpi-progress-bar">
+            <div className="kpi-progress-fill" style={{ width: `${animatedValues.calidad || 0}%`, background: 'linear-gradient(90deg, #10b981, #34d399)' }}></div>
           </div>
-          <div className="kpi-progress">
-            <div className="progress-bar success" style={{ width: `${metricas.calidad.indice}%` }}>
-              <div className="progress-glow"></div>
-            </div>
-          </div>
-          <div className="kpi-footer">
-            <span>Aprobados: {metricas.calidad.aprobados}</span>
-            <span>Rechazados: {metricas.calidad.rechazados}</span>
-            <span>Inspeccionados: {metricas.calidad.inspeccionados}</span>
+          <div className="kpi-footer-info">
+            <span>✅ {metricas.calidad.aprobados} aprobados</span>
+            <span>🔍 {metricas.calidad.inspeccionados} inspeccionados</span>
+            <span style={{ color: '#10b981' }}>↑ 2.3%</span>
           </div>
         </div>
 
+        {/* Eficiencia */}
         <div className="kpi-card">
-          <div className="kpi-glow"></div>
-          <div className="kpi-header">
-            <span>⚡</span>
-            <span>Eficiencia Global</span>
-            <span className="kpi-trend success">{metricas.eficiencia.tendencia}</span>
+          <div className="kpi-label">⚡ EFICIENCIA GLOBAL</div>
+          <div className="kpi-value-container">
+            <span className="kpi-number">{animatedValues.eficiencia || 0}%</span>
+            <span className="kpi-unit">OEE</span>
           </div>
-          <div className="kpi-value">
-            <span className="counter">{animatedValues.eficiencia || metricas.eficiencia.global}%</span>
-            <span>productividad</span>
+          <div className="kpi-progress-bar">
+            <div className="kpi-progress-fill" style={{ width: `${animatedValues.eficiencia || 0}%`, background: 'linear-gradient(90deg, #8b5cf6, #a78bfa)' }}></div>
           </div>
-          <div className="kpi-progress">
-            <div className="progress-bar warning" style={{ width: `${metricas.eficiencia.global}%` }}>
-              <div className="progress-glow"></div>
-            </div>
-          </div>
-          <div className="kpi-footer">
-            <span>Tiempo promedio: {metricas.eficiencia.tiempoPromedio} min</span>
+          <div className="kpi-footer-info">
+            <span>⏱️ {metricas.eficiencia.tiempoPromedio} min/lote</span>
+            <span style={{ color: '#10b981' }}>↑ 5.1%</span>
           </div>
         </div>
 
+        {/* Lotes Activos */}
         <div className="kpi-card">
-          <div className="kpi-glow"></div>
-          <div className="kpi-header">
-            <span>📦</span>
-            <span>Lotes Activos</span>
-            <span className="kpi-trend">{metricas.lotes.retrasados} retrasados</span>
+          <div className="kpi-label">📦 LOTES ACTIVOS</div>
+          <div className="kpi-value-container">
+            <span className="kpi-number">{animatedValues.lotes || 0}</span>
+            <span className="kpi-unit">en proceso</span>
           </div>
-          <div className="kpi-value">
-            <span className="counter">{animatedValues.lotes || metricas.lotes.activos}</span>
-            <span>en proceso</span>
+          <div className="kpi-progress-bar">
+            <div className="kpi-progress-fill" style={{ width: `${((animatedValues.lotes || 0) / 15) * 100}%`, background: 'linear-gradient(90deg, #06b6d4, #22d3ee)' }}></div>
           </div>
-          <div className="kpi-progress">
-            <div className="progress-bar info" style={{ width: `${Math.min(100, (metricas.lotes.activos / 50) * 100)}%` }}>
-              <div className="progress-glow"></div>
-            </div>
-          </div>
-          <div className="kpi-footer">
-            <span>Completados: {metricas.lotes.completados}</span>
-            <span>Críticos: {metricas.lotes.criticos}</span>
-            <span>Tasa: {metricas.lotes.tasaFinalizacion}%</span>
+          <div className="kpi-footer-info">
+            <span>✅ {metricas.lotes.completados} completados</span>
+            <span>⏳ {metricas.lotes.pendientes} pendientes</span>
+            <span>🔥 {metricas.lotes.criticos} críticos</span>
           </div>
         </div>
 
-        {/* KPI ATRASOS CRÍTICOS */}
-        <div className="kpi-card critico">
-          <div className="kpi-glow"></div>
-          <div className="kpi-header">
-            <span>🚨</span>
-            <span>Atrasos Críticos</span>
-            <span className="kpi-trend danger">+{metricas.lotes.retrasados} vs meta</span>
+        {/* Atrasos */}
+        <div className="kpi-card" style={{ borderColor: '#ef4444' }}>
+          <div className="kpi-label">🚨 ATRASOS &gt;36h</div>
+          <div className="kpi-value-container">
+            <span className="kpi-number" style={{ color: '#ef4444' }}>{animatedValues.retrasados || 0}</span>
+            <span className="kpi-unit">lotes</span>
           </div>
-          <div className="kpi-value">
-            <span className="counter">{animatedValues.retrasados || metricas.lotes.retrasados}</span>
-            <span>lotes</span>
+          <div className="kpi-progress-bar">
+            <div className="kpi-progress-fill" style={{ width: `${Math.min(100, (animatedValues.retrasados || 0) * 25)}%`, background: 'linear-gradient(90deg, #ef4444, #f87171)' }}></div>
           </div>
-          <div className="kpi-progress">
-            <div className="progress-bar danger" style={{ width: `${Math.min(100, (metricas.lotes.retrasados / 20) * 100)}%` }}>
-              <div className="progress-glow"></div>
-            </div>
-          </div>
-          <div className="kpi-footer">
-            <span>Piezas atrasadas: {(animatedValues.piezasAtrasadas || metricas.lotes.piezasAtrasadas).toLocaleString()}</span>
-            <span>Total piezas: {metricas.lotes.piezasTotales.toLocaleString()}</span>
-            <span>Impacto: {metricas.lotes.piezasTotales > 0 ? Math.round((metricas.lotes.piezasAtrasadas / metricas.lotes.piezasTotales) * 100) : 0}%</span>
-          </div>
-        </div>
-
-        <div className="kpi-card">
-          <div className="kpi-glow"></div>
-          <div className="kpi-header">
-            <span>🏆</span>
-            <span>Rendimiento General</span>
-            <span className="kpi-trend">Score</span>
-          </div>
-          <div className="kpi-value">
-            <span>{Math.round((metricas.produccion.progreso + metricas.calidad.indice + metricas.eficiencia.global + (100 - Math.min(100, metricas.lotes.retrasados * 2))) / 4)}</span>
-            <span>puntos</span>
-          </div>
-          <div className="kpi-footer">
-            <span>Promedio general</span>
-            <span>Meta: 85 pts</span>
+          <div className="kpi-footer-info">
+            <span>📦 {(animatedValues.piezasAtrasadas || 0).toLocaleString()} piezas</span>
+            <span>📊 {metricas.lotes.piezasTotales > 0 ? Math.round((metricas.lotes.piezasAtrasadas / metricas.lotes.piezasTotales) * 100) : 0}% impacto</span>
           </div>
         </div>
       </div>
 
-      {/* Gráficas Principales */}
+      {/* GRÁFICAS */}
       <div className="charts-grid">
-        <div className="chart-card" onClick={() => abrirGraficaExpandida('linea')}>
-          <div className="chart-header">
-            <h3>📈 Tendencia de Producción <span className="expand-icon">⤢</span></h3>
-            <span>Últimos 7 días - Haz clic para expandir</span>
+        <div className="chart-card" onClick={() => setGraficaExpandida(graficaExpandida === 'linea' ? null : 'linea')}>
+          <div className="chart-title">
+            📈 Producción Semanal
+            <span style={{ fontSize: '12px', color: '#94a3b8' }}>⤢ Expandir</span>
           </div>
-          <div className="chart-container">
-            <Line data={lineChartData} options={lineOptions} />
-          </div>
-        </div>
-
-        <div className="chart-card" onClick={() => abrirGraficaExpandida('barras')}>
-          <div className="chart-header">
-            <h3>📊 Producción por Hora <span className="expand-icon">⤢</span></h3>
-            <span>Hoy - Haz clic para expandir</span>
-          </div>
-          <div className="chart-container">
-            <Bar data={barChartData} options={barOptions} />
+          <div className={graficaExpandida === 'linea' ? 'chart-body' : 'chart-body'} style={{ height: graficaExpandida === 'linea' ? '450px' : '300px' }}>
+            <Line data={chartData.linea} options={chartOptions} />
           </div>
         </div>
 
-        <div className="chart-card" onClick={() => abrirGraficaExpandida('dona')}>
-          <div className="chart-header">
-            <h3>🥧 Distribución por Área <span className="expand-icon">⤢</span></h3>
-            <span>Lotes activos - Haz clic para expandir</span>
+        <div className="chart-card" onClick={() => setGraficaExpandida(graficaExpandida === 'barras' ? null : 'barras')}>
+          <div className="chart-title">
+            📊 Producción por Hora
+            <span style={{ fontSize: '12px', color: '#94a3b8' }}>⤢ Expandir</span>
           </div>
-          <div className="chart-container doughnut">
-            <Doughnut data={doughnutChartData} options={doughnutOptions} />
+          <div style={{ height: graficaExpandida === 'barras' ? '450px' : '300px' }}>
+            <Bar data={chartData.barras} options={chartOptions} />
           </div>
         </div>
 
-        <div className="chart-card" onClick={() => abrirGraficaExpandida('radar')}>
-          <div className="chart-header">
-            <h3>🎯 Rendimiento General <span className="expand-icon">⤢</span></h3>
-            <span>KPIs vs Meta - Haz clic para expandir</span>
+        <div className="chart-card" onClick={() => setGraficaExpandida(graficaExpandida === 'dona' ? null : 'dona')} style={{ maxWidth: '400px' }}>
+          <div className="chart-title">
+            🥧 Distribución por Área
+            <span style={{ fontSize: '12px', color: '#94a3b8' }}>⤢ Expandir</span>
           </div>
-          <div className="chart-container radar">
-            <Radar data={radarChartData} options={radarOptions} />
+          <div style={{ height: graficaExpandida === 'dona' ? '400px' : '280px', display: 'flex', justifyContent: 'center' }}>
+            <Doughnut data={chartData.dona} options={donaOptions} />
+          </div>
+        </div>
+
+        <div className="chart-card" onClick={() => setGraficaExpandida(graficaExpandida === 'radar' ? null : 'radar')} style={{ maxWidth: '400px' }}>
+          <div className="chart-title">
+            🎯 KPIs vs Meta
+            <span style={{ fontSize: '12px', color: '#94a3b8' }}>⤢ Expandir</span>
+          </div>
+          <div style={{ height: graficaExpandida === 'radar' ? '400px' : '280px', display: 'flex', justifyContent: 'center' }}>
+            <Radar data={chartData.radar} options={radarOptions} />
           </div>
         </div>
       </div>
 
-      {/* Tablas */}
+      {/* TABLAS */}
       <div className="tables-grid">
         <div className="table-card">
-          <div className="table-header">
-            <h4>📋 Últimos Lotes</h4>
-            <div className="stats-rapidas">
-              <span className="stat">📊 Total: {metricas.lotes.piezasTotales.toLocaleString()} piezas</span>
-              <span className="stat critico">🚨 Atrasadas: {metricas.lotes.piezasAtrasadas.toLocaleString()}</span>
-            </div>
+          <div className="table-title" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            📋 Lotes Recientes
+            <span style={{ fontSize: '12px', color: '#94a3b8' }}>
+              {metricas.lotes.piezasTotales.toLocaleString()} piezas · {metricas.lotes.piezasAtrasadas.toLocaleString()} atrasadas
+            </span>
           </div>
-          <div className="table-scroll">
-            <table className="data-table">
+          <div style={{ maxHeight: '350px', overflowY: 'auto' }}>
+            <table>
               <thead>
                 <tr>
-                  <th>Lote</th>
-                  <th>Producto</th>
-                  <th>Área</th>
-                  <th>Estado</th>
-                  <th>Progreso</th>
-                  <th>Piezas</th>
-                  <th>Atraso</th>
+                  <th>Lote</th><th>Producto</th><th>Área</th><th>Estado</th><th>Progreso</th><th>Piezas</th><th>Atraso</th>
                 </tr>
               </thead>
               <tbody>
-                {lotesRecientes.map(lote => (
-                  <tr key={lote.id} className={lote.horasAtraso > 36 ? 'atrasado' : ''}>
-                    <td className="lote-id">{lote.id}</td>
-                    <td>{lote.producto}</td>
-                    <td>{lote.area}</td>
+                {lotesRecientes.map(l => (
+                  <tr key={l.id} className={l.horasAtraso > 36 ? 'atrasado' : ''}>
+                    <td><strong>{l.codigo}</strong></td>
+                    <td style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.producto}</td>
+                    <td>{l.areaActual}</td>
                     <td>
-                      <span className={`status-badge ${lote.estado}`}>
-                        {lote.estado === 'completado' ? '✅' : lote.estado === 'en_proceso' ? '⚡' : '⏳'} 
-                        {lote.estado === 'en_proceso' ? 'En Proceso' : lote.estado === 'completado' ? 'Completado' : 'Pendiente'}
+                      <span className={`badge ${l.estado === 'completado' ? 'badge-success' : l.estado === 'en_proceso' ? 'badge-info' : 'badge-warning'}`}>
+                        {l.estado === 'completado' ? '✅ Listo' : l.estado === 'en_proceso' ? '⚡ Proceso' : '⏳ Pendiente'}
                       </span>
                     </td>
                     <td>
-                      <div className="progress-mini">
-                        <div className="progress-mini-bar">
-                          <div className="progress-mini-fill" style={{ width: `${lote.progreso}%` }}></div>
-                        </div>
-                        <span>{lote.progreso}%</span>
+                      <div className="progress-bar-mini">
+                        <div className="progress-bar-fill" style={{ 
+                          width: `${l.progreso}%`,
+                          background: l.progreso >= 100 ? '#10b981' : l.progreso >= 50 ? '#f59e0b' : '#3b82f6'
+                        }}></div>
                       </div>
+                      {l.progreso}%
                     </td>
-                    <td>{lote.cantidad.toLocaleString()}</td>
-                    <td>{lote.horasAtraso > 36 ? `${lote.horasAtraso}h 🚨` : '-'}</td>
+                    <td>{l.cantidad.toLocaleString()}</td>
+                    <td>
+                      {l.horasAtraso > 36 
+                        ? <span className="badge badge-danger">🚨 {l.horasAtraso}h</span>
+                        : <span style={{ color: '#10b981' }}>✓</span>
+                      }
+                    </td>
                   </tr>
                 ))}
-                {lotesRecientes.length === 0 && (
-                  <tr><td colSpan="7" className="empty">No hay lotes recientes</td></tr>
-                )}
               </tbody>
             </table>
           </div>
         </div>
 
         <div className="table-card">
-          <div className="table-header">
-            <h4>⚙️ Estado de Máquinas</h4>
-            <div className="machines-stats">
-              <span className="online">🟢 {maquinas.filter(m => m.estado === 'disponible').length} disponibles</span>
-              <span className="warning">🟡 {maquinas.filter(m => m.estado === 'ocupada').length} ocupadas</span>
-            </div>
+          <div className="table-title" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            ⚙️ Máquinas
+            <span style={{ fontSize: '12px', color: '#94a3b8' }}>
+              🟢 {DATOS_DEMO.maquinas.filter(m => m.estado === 'disponible').length} libres · 🟡 {DATOS_DEMO.maquinas.filter(m => m.estado === 'ocupada').length} ocupadas
+            </span>
           </div>
-          <div className="machines-grid-scroll">
-            <div className="machines-grid">
-              {maquinas.slice(0, 8).map(maquina => (
-                <div key={maquina.id} className={`machine-card ${maquina.estado === 'ocupada' ? 'ocupada' : 'disponible'}`}>
-                  <div className="machine-header">
-                    <span className="machine-id">{maquina.codigo || maquina.id}</span>
-                    <span className={`machine-status ${maquina.estado === 'ocupada' ? 'ocupada' : 'disponible'}`}></span>
-                  </div>
-                  <span className="machine-name">{maquina.nombre}</span>
-                  <div className="machine-metrics">
-                    <span>⚡ Rendimiento: {maquina.eficiencia || 85}%</span>
-                    <span>📦 Velocidad: {maquina.velocidad || 1800}/h</span>
-                  </div>
-                  <div className="machine-progress">
-                    <div className="machine-bar">
-                      <div className="machine-fill" style={{ width: `${maquina.eficiencia || 85}%` }}></div>
-                    </div>
-                  </div>
-                  {maquina.lote_actual && <div className="machine-footer">📦 Lote: {maquina.lote_actual}</div>}
+          <div className="machines-grid">
+            {DATOS_DEMO.maquinas.map(m => (
+              <div key={m.id} className="machine-mini-card">
+                <div className="machine-mini-header">
+                  <strong style={{ color: modoOscuro ? '#cbd5e1' : '#334155', fontSize: '13px' }}>{m.codigo}</strong>
+                  <span className={`machine-mini-dot ${m.estado}`}></span>
                 </div>
-              ))}
-            </div>
+                <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '8px' }}>{m.nombre}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginBottom: '6px' }}>
+                  <span>⚡ {m.eficiencia}%</span>
+                  <span>📦 {m.velocidad}/h</span>
+                </div>
+                <div className="kpi-progress-bar" style={{ height: '4px', marginBottom: '6px' }}>
+                  <div className="kpi-progress-fill" style={{ 
+                    width: `${m.eficiencia}%`,
+                    background: m.eficiencia >= 90 ? '#10b981' : m.eficiencia >= 80 ? '#f59e0b' : '#ef4444'
+                  }}></div>
+                </div>
+                {m.lote_actual 
+                  ? <div style={{ fontSize: '10px', color: '#f59e0b' }}>📦 {m.lote_actual}</div>
+                  : <div style={{ fontSize: '10px', color: '#10b981' }}>✅ Disponible</div>
+                }
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Footer */}
-      <footer className="dashboard-footer">
-        <div className="footer-left">
-          <span className={`status-dot ${conectado ? 'active' : ''}`}></span>
-          <span>{conectado ? 'Actualización en tiempo real' : 'Sin conexión al servidor'}</span>
-          <span>📊 {metricas.lotes.activos} lotes activos</span>
-          <span>⭐ {metricas.lotes.completados} completados</span>
+      {/* FOOTER */}
+      <div style={{
+        display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap',
+        padding: '16px 0', borderTop: `1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}`,
+        fontSize: '12px', color: '#94a3b8'
+      }}>
+        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+          <span>🟢 DEMO activa</span>
+          <span>📦 {metricas.lotes.activos} activos</span>
+          <span>✅ {metricas.lotes.completados} completados</span>
           <span>🚨 {metricas.lotes.retrasados} atrasados</span>
-          <span>📦 {metricas.lotes.piezasAtrasadas.toLocaleString()} piezas atrasadas</span>
-          <span>🏭 {metricas.produccion.total.toLocaleString()} piezas totales</span>
         </div>
-        <div className="footer-right">
-          <span>TEGRA PRODUCTION v4.0</span>
-          <span className="build">Dashboard Ultra Premium</span>
+        <div>
+          TEGRA PRODUCTION v5.0 · Modo Demostración · {tiempoReal.toLocaleTimeString()}
         </div>
-      </footer>
-
-      {/* Botón Scroll Top */}
-      <button className={`scroll-top ${showScrollTop ? 'visible' : ''}`} onClick={() => mainContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>↑</button>
+      </div>
 
       {/* Último Movimiento */}
       {ultimoMovimiento && (
-        <div className="last-movement">
-          <span>🔄</span>
-          <span>{ultimoMovimiento.lote} → {ultimoMovimiento.area}</span>
-          <span>ahora</span>
+        <div style={{
+          position: 'fixed', bottom: '20px', right: '20px', zIndex: 1000,
+          background: modoOscuro ? '#1e293b' : 'white',
+          borderRadius: '12px', padding: '12px 20px', boxShadow: '0 10px 40px rgba(0,0,0,0.2)',
+          border: `1px solid ${modoOscuro ? '#334155' : '#e2e8f0'}`,
+          animation: 'slideIn 0.3s ease'
+        }}>
+          <span>🔄 <strong>{ultimoMovimiento.lote}</strong> → {ultimoMovimiento.area}</span>
         </div>
       )}
     </div>
